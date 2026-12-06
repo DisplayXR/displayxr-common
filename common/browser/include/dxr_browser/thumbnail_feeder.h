@@ -10,7 +10,7 @@
 //
 //   feeder.Reset(16);                                // once, the host has 16 slots
 //   feeder.NextFrame();                              // each frame, before drawing
-//   feeder.Pump(provider, visibleIds, 512, 4, [&](int slot, const Thumbnail& t) {
+//   feeder.Pump(provider, tiles, idOf, 512, 4, [&](int slot, const Thumbnail& t) {
 //       return atlas.Upload(slot, t.rgba.data(), t.width, t.height);  // false: try next frame
 //   });
 //   int slot;
@@ -21,8 +21,9 @@
 // over ThumbnailCache.
 #pragma once
 
-#include "browser/provider.h"
-#include "browser/thumbnail_cache.h"
+#include "dxr_browser/grid_view.h"
+#include "dxr_browser/provider.h"
+#include "dxr_browser/thumbnail_cache.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -50,6 +51,11 @@ public:
     // dropped; one the provider could not make (0 x 0) marks the id Missing().
     void Pump(ContentProvider& provider, const std::vector<int64_t>& window, uint32_t maxEdge, size_t maxTake,
               const Upload& upload);
+    // The same, for GridView::Visible()'s tiles: `idOf(position, id)` gives the item id of
+    // the tile at a grid position (false: no item there, the tile is skipped).
+    using IdOf = std::function<bool(size_t position, int64_t& id)>;
+    void Pump(ContentProvider& provider, const std::vector<VisibleTile>& tiles, const IdOf& idOf, uint32_t maxEdge,
+              size_t maxTake, const Upload& upload);
 
     // The slot holding `id`'s thumbnail, now marked drawn this frame. False: none yet.
     bool Use(int64_t id, int& slot) { return cache_.Use(id, slot); }
@@ -65,6 +71,7 @@ private:
     std::unordered_set<int64_t> missing_;
     std::deque<Thumbnail> held_;   // taken from the provider, not yet uploaded
     std::vector<int64_t> asked_;   // the ids of the last WantThumbnails() list
+    std::vector<int64_t> window_;  // scratch for the tiles overload
     uint32_t askedEdge_ = 0;
     bool askedOnce_ = false;
 };

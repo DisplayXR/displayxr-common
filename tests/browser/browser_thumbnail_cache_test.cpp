@@ -5,7 +5,7 @@
 // (displayxr-demo-mediaplayer#160): media id to atlas slot, empty
 // slots first, then the least recently drawn one, and never a slot drawn this frame.
 
-#include "browser/thumbnail_cache.h"
+#include "dxr_browser/thumbnail_cache.h"
 
 #include <cstdio>
 

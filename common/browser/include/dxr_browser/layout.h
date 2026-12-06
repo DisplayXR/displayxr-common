@@ -12,7 +12,7 @@
 // ViewPrefs here.
 #pragma once
 
-#include "browser/library.h"
+#include "dxr_browser/library.h"
 
 #include <cstddef>
 #include <cstdint>

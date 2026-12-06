@@ -68,23 +68,6 @@ set_target_properties(displayxr_csd_test PROPERTIES
 
 add_test(NAME displayxr_csd_test COMMAND displayxr_csd_test)
 
-# displayxr::browser contract tests: the library (sources, folders, kinds, sort),
-# the layout rules, touch scrolling, the thumbnail slot cache, and the drawing
-# seam (GridView: visible tiles, hit testing, scroll) with the thumbnail feeder.
-# No UI library, no GPU, no OpenXR, so they run on every runner.
-foreach(_browser_test
-        browser_library_test
-        browser_layout_test
-        browser_touch_scroller_test
-        browser_thumbnail_cache_test
-        browser_grid_view_test)
-    add_executable(${_browser_test} ${_browser_test}.cpp)
-    target_link_libraries(${_browser_test} PRIVATE displayxr::browser)
-    set_target_properties(${_browser_test} PROPERTIES
-        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
-    add_test(NAME displayxr_${_browser_test} COMMAND ${_browser_test})
-endforeach()
-
 # gltf_accessor.h contract test: every decode path and every rejection of the
 # validated glTF accessor reader, driven by tinygltf-shaped structs over
 # in-memory buffers (no tinygltf, no asset files). Header-only, so it links

@@ -18,7 +18,7 @@
 // `unsupported`; the media type filter became a kind mask.
 #pragma once
 
-#include "browser/item.h"
+#include "dxr_browser/item.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -76,9 +76,16 @@ extern const char* const kNewestFolder;
 
 class Library {
 public:
-    // Declare the sources. Empty: one source, "All", with everything supported. Takes
-    // effect at the next SetItems().
+    // Declare the sources. Empty: one source (SetDefaultSource; "All" by date unless set)
+    // with every supported item. Takes effect at the next SetItems().
     void SetSources(std::vector<Source> sources) { declared_ = std::move(sources); }
+    // The one source used when none are declared: its name ("All" until set, e.g.
+    // "Samples") and whether it lists items in Item::order (the provider's order, e.g.
+    // bundled samples as authored) instead of by date. Takes effect at the next SetItems().
+    void SetDefaultSource(std::string name, bool byOrder = false) {
+        defaultName_ = std::move(name);
+        defaultByOrder_ = byOrder;
+    }
     // Whether the host can open an item. Unset: everything. Takes effect at the next
     // SetItems().
     void SetSupported(std::function<bool(const Item&)> supported) { isSupported_ = std::move(supported); }
@@ -120,6 +127,8 @@ private:
     void Sort(const Source& source, const ViewOptions& options, std::vector<size_t>& out) const;
 
     std::vector<Source> declared_;
+    std::string defaultName_ = "All";
+    bool defaultByOrder_ = false;
     std::function<bool(const Item&)> isSupported_;
     std::vector<Item> items_;
     std::vector<char> supported_;               // per item: Supported()

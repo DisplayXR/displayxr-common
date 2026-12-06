@@ -40,7 +40,10 @@ struct Item {
     int64_t bytes = 0;
     int64_t durationMs = 0;  // videos only; 0 otherwise
     std::string folder;      // its folder, '/'-separated with a trailing '/', e.g. "DCIM/Camera/"
-    uint32_t width = 0, height = 0;  // px, upright; 0 x 0 if unknown or not a picture
+    // The picture's size in px, upright (a photo, a video frame). 0 x 0: unknown, which is
+    // what a kind with no picture of its own (a model, a splat) reports; the browser never
+    // needs it, a host may use it to size a thumbnail request.
+    uint32_t width = 0, height = 0;
     // The provider-declared sources it belongs to: bit i = Source::bit i
     // (Library::SetSources).
     uint64_t sources = 0;

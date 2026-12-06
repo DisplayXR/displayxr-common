@@ -1,6 +1,6 @@
 // Copyright 2026, The DisplayXR Project and its contributors
 // SPDX-License-Identifier: Apache-2.0
-#include "browser/layout.h"
+#include "dxr_browser/layout.h"
 
 #include <algorithm>
 #include <cmath>

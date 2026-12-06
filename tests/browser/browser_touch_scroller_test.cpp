@@ -7,7 +7,7 @@
 // that stopped before lifting does not fling, a press that stops a fling is no tap
 // unless the fling was nearly done, and a press held still is a long press, not a tap.
 
-#include "browser/touch_scroller.h"
+#include "dxr_browser/touch_scroller.h"
 
 #include <cmath>
 #include <cstdio>

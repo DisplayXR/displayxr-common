@@ -1,6 +1,6 @@
 // Copyright 2026, The DisplayXR Project and its contributors
 // SPDX-License-Identifier: Apache-2.0
-#include "browser/thumbnail_cache.h"
+#include "dxr_browser/thumbnail_cache.h"
 
 namespace dxr::browser {
 

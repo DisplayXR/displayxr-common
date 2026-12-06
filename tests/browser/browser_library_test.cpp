@@ -7,7 +7,7 @@
 // Grouped Newest tile, folder previews and the slideshow order. Moved with the library from
 // the media player's tests/media_library_test.cpp. Pure logic.
 
-#include "browser/library.h"
+#include "dxr_browser/library.h"
 
 #include <cctype>
 #include <cstdio>
@@ -71,6 +71,15 @@ void TestDefaultSource() {
     CHECK((Ids(library, library.Query(library.Sources()[0], ViewOptions{})) == std::vector<int64_t>{2, 1}),
           "newest first");
     CHECK(library.Items()[0].Caption() == "a.glb", "the caption is the name with no title");
+
+    Library samples;
+    samples.SetDefaultSource("Samples", true);
+    Item first = Make(1, "z.glb", ItemKind::Model, 0, ""), second = Make(2, "a.glb", ItemKind::Model, 0, "");
+    first.order = 0, second.order = 1;
+    samples.SetItems({second, first});
+    CHECK(samples.Sources().size() == 1 && samples.Sources()[0].name == "Samples", "the default source's name");
+    CHECK((Ids(samples, samples.Query(samples.Sources()[0], ViewOptions{})) == std::vector<int64_t>{1, 2}),
+          "and, asked for, the provider's order");
 }
 
 void TestSupportedSet() {

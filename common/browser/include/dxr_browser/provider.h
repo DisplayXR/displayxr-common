@@ -14,8 +14,8 @@
 // second view) became host-defined `flags` on the request and the thumbnail.
 #pragma once
 
-#include "browser/item.h"
-#include "browser/library.h"
+#include "dxr_browser/item.h"
+#include "dxr_browser/library.h"
 
 #include <cstdint>
 #include <string>
