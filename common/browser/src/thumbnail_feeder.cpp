@@ -1,6 +1,6 @@
 // Copyright 2026, The DisplayXR Project and its contributors
 // SPDX-License-Identifier: Apache-2.0
-#include "browser/thumbnail_feeder.h"
+#include "dxr_browser/thumbnail_feeder.h"
 
 #include <algorithm>
 
@@ -20,6 +20,16 @@ void ThumbnailFeeder::Forget(int64_t id) {
     missing_.erase(id);
     held_.erase(std::remove_if(held_.begin(), held_.end(), [id](const Thumbnail& t) { return t.id == id; }),
                 held_.end());
+}
+
+void ThumbnailFeeder::Pump(ContentProvider& provider, const std::vector<VisibleTile>& tiles, const IdOf& idOf,
+                           uint32_t maxEdge, size_t maxTake, const Upload& upload) {
+    window_.clear();
+    int64_t id = 0;
+    for (const VisibleTile& t : tiles)
+        if (idOf && idOf(t.position, id)) window_.push_back(id);
+    const std::vector<int64_t> window = window_;  // Pump may not alias the scratch it is given
+    Pump(provider, window, maxEdge, maxTake, upload);
 }
 
 void ThumbnailFeeder::Pump(ContentProvider& provider, const std::vector<int64_t>& window, uint32_t maxEdge,

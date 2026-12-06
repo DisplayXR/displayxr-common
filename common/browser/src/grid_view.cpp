@@ -1,6 +1,6 @@
 // Copyright 2026, The DisplayXR Project and its contributors
 // SPDX-License-Identifier: Apache-2.0
-#include "browser/grid_view.h"
+#include "dxr_browser/grid_view.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,11 +29,27 @@ void GridView::SetPadding(float left, float top, float bottom) {
     scroller_.SetLimit(Limit());
 }
 
+void GridView::SetCentered(bool on) { centered_ = on; }
+
+void GridView::Reset() {
+    Cancel();
+    scroller_.SetOffset(0.0f);
+}
+
+float GridView::Left() const {
+    if (centered_ && rowW_ > 0.0f && rowW_ < vw_) return std::round((vw_ - rowW_) * 0.5f);
+    return padLeft_;
+}
+
 void GridView::Build(const std::vector<size_t>& sections, bool headers, int columns, float tile, float gutter,
                      float headerHeight, float tileHeight) {
     layout_.Build(sections, headers, columns, tile, gutter, headerHeight, tileHeight);
     tileW_ = tile;
     tileH_ = tileHeight < 0.0f ? tile : tileHeight;
+    size_t widest = 0;
+    for (size_t count : sections) widest = std::max(widest, count);
+    widest = std::min(widest, (size_t)std::max(1, columns));
+    rowW_ = widest ? (float)widest * (tile + gutter) - gutter : 0.0f;
     scroller_.SetLimit(Limit());
     if (hasPressedTile_ && pressedTile_ >= layout_.Tiles()) hasPressedTile_ = false;
 }
@@ -48,7 +64,7 @@ bool GridView::InViewport(float x, float y) const {
 }
 
 void GridView::Origin(float& x, float& y) const {
-    x = vx_ + padLeft_;
+    x = vx_ + Left();
     y = vy_ + padTop_ - scroller_.Offset();
 }
 

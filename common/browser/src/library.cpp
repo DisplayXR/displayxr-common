@@ -1,6 +1,6 @@
 // Copyright 2026, The DisplayXR Project and its contributors
 // SPDX-License-Identifier: Apache-2.0
-#include "browser/library.h"
+#include "dxr_browser/library.h"
 
 #include <algorithm>
 #include <cctype>
@@ -52,7 +52,8 @@ void Library::SetItems(std::vector<Item> items) {
     byId_.clear();
     if (declared_.empty()) {
         Source all;
-        all.name = "All";
+        all.name = defaultName_;
+        all.byOrder = defaultByOrder_;
         sources_ = {all};
     } else {
         sources_ = declared_;

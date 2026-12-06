@@ -9,8 +9,8 @@
 // keeps a thumbnail the host could not take this frame, and never asks twice for one that
 // cannot be made. Pure logic, runs everywhere.
 
-#include "browser/grid_view.h"
-#include "browser/thumbnail_feeder.h"
+#include "dxr_browser/grid_view.h"
+#include "dxr_browser/thumbnail_feeder.h"
 
 #include <cmath>
 #include <cstdio>
@@ -101,6 +101,26 @@ void TestVisible() {
     CHECK(tiles.empty() && Near(empty.Limit(), 0.0f), "no tiles: nothing to draw, no scroll from padding alone");
 }
 
+void TestCentered() {
+    GridView v;
+    v.SetViewport(0.0f, 0.0f, 1000.0f, 500.0f);
+    v.SetPadding(16.0f, 0.0f, 0.0f);
+    v.SetCentered(true);
+    v.Build({2}, false, 4, 100.0f, 10.0f, 0.0f);  // two tiles, a 210 px row
+    float x = 0, y = 0, w = 0, h = 0;
+    CHECK(v.TileRect(0, x, y, w, h) && Near(x, 395.0f), "a short grid is centred: (1000 - 210) / 2");
+    size_t p = 99;
+    CHECK(v.TileAt(400.0f, 50.0f, p) && p == 0 && !v.TileAt(50.0f, 50.0f, p), "and hit-tested where drawn");
+    v.Build({6}, false, 4, 100.0f, 10.0f, 0.0f);  // a full row of 430 px and a short one
+    CHECK(v.TileRect(0, x, y, w, h) && Near(x, 285.0f), "the widest row is centred");
+    CHECK(v.TileRect(4, x, y, w, h) && Near(x, 285.0f), "a short last row stays aligned under it");
+    v.Build({40}, false, 10, 100.0f, 10.0f, 0.0f);  // 1090 px: wider than the viewport
+    CHECK(v.TileRect(0, x, y, w, h) && Near(x, 16.0f), "too wide to centre: the left padding");
+    v.SetCentered(false);
+    v.Build({2}, false, 4, 100.0f, 10.0f, 0.0f);
+    CHECK(v.TileRect(0, x, y, w, h) && Near(x, 16.0f), "off: the left padding");
+}
+
 void TestSections() {
     GridView v;
     v.SetViewport(0.0f, 0.0f, 400.0f, 1000.0f);
@@ -166,7 +186,11 @@ void TestPointer() {
     v.Update(10.0);
     CHECK(v.Offset() > 100.0f && v.Offset() <= v.Limit(), "and its fling carried on, within the limit");
 
+    // The long-press rule: a held tile is a tap unless the host calls TakeLongPress().
     v.SetOffset(0.0f);
+    v.Press(56.0f, 120.0f, 15.0);
+    CHECK(v.Release(17.0, tapped) && tapped == 0, "held 2 s with no TakeLongPress: still a tap");
+
     v.Press(56.0f, 120.0f, 20.0);
     size_t held = 99;
     CHECK(!v.TakeLongPress(20.2, held), "not yet a long press");
@@ -181,6 +205,13 @@ void TestPointer() {
     CHECK(!v.Release(30.2, tapped), "a cancelled press ends with no tap");
     v.Update(40.0);
     CHECK(Near(v.Offset(), before), "and no fling");
+
+    v.SetOffset(0.0f);
+    CHECK(v.Press(56.0f, 120.0f, 50.0), "a press on tile 0");
+    v.SetOffset(200.0f);
+    v.Reset();
+    CHECK(Near(v.Offset(), 0.0f), "Reset: back to the top");
+    CHECK(!v.Release(50.1, tapped), "and the press in progress is gone");
 
     v.SetOffset(0.0f);
     v.Wheel(50.0f);
@@ -296,6 +327,28 @@ void TestFeeder() {
 
     feeder.Forget(3);
     CHECK(!feeder.Cache().Contains(3), "Forget empties its slot");
+
+    // The tiles overload: ids looked up by grid position; a position with no item is skipped.
+    feeder.Reset(4);
+    uploads.clear();
+    std::vector<VisibleTile> tiles(3);
+    tiles[0].position = 0, tiles[1].position = 1, tiles[2].position = 7;
+    const std::vector<int64_t> shown = {21, 22};
+    feeder.NextFrame();
+    feeder.Pump(provider, tiles,
+                [&](size_t position, int64_t& id) {
+                    if (position >= shown.size()) {
+                        id = 999;  // a lookup that fails may leave anything in id
+                        return false;
+                    }
+                    id = shown[position];
+                    return true;
+                },
+                128, 4, upload);
+    CHECK(provider.last.size() == 2 && provider.last[0].id == 21 && provider.last[1].id == 22 &&
+              provider.last[0].maxEdge == 128,
+          "tiles overload: asks for the looked-up ids, skips a position with no item");
+    CHECK(uploads.size() == 2 && feeder.Use(22, slot), "and uploads them");
 }
 
 }  // namespace
@@ -303,6 +356,7 @@ void TestFeeder() {
 int main() {
     TestTileWidth();
     TestVisible();
+    TestCentered();
     TestSections();
     TestHitTest();
     TestPointer();

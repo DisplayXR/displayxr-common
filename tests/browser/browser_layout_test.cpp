@@ -6,7 +6,7 @@
 // zones, the future), and a sectioned grid's tile and header positions, hit tests, visible
 // ranges and scroll anchors.
 
-#include "browser/layout.h"
+#include "dxr_browser/layout.h"
 
 #include <cmath>
 #include <cstdio>

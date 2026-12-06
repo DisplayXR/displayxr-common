@@ -93,36 +93,12 @@ set_target_properties(displayxr_csd PROPERTIES
 # thumbnails into its own textures. So: no UI library, no graphics API, no
 # OpenXR, no file I/O (content comes through the provider) — portable C++17
 # for Windows, macOS, Linux and the Android NDK, outside the
-# DISPLAYXR_BUILD_MATH_OPENXR gate like displayxr::csd.
+# DISPLAYXR_BUILD_MATH_OPENXR gate like displayxr::csd. Public includes are
+# "dxr_browser/<file>.h" only.
 # ---------------------------------------------------------------------------
-add_library(displayxr_browser STATIC
-    common/browser/browser.h
-    common/browser/grid_view.cpp
-    common/browser/grid_view.h
-    common/browser/item.h
-    common/browser/layout.cpp
-    common/browser/layout.h
-    common/browser/library.cpp
-    common/browser/library.h
-    common/browser/provider.h
-    common/browser/thumbnail_cache.cpp
-    common/browser/thumbnail_cache.h
-    common/browser/thumbnail_feeder.cpp
-    common/browser/thumbnail_feeder.h
-    common/browser/touch_scroller.cpp
-    common/browser/touch_scroller.h
-)
-add_library(displayxr::browser ALIAS displayxr_browser)
-# Consumers include "browser/<file>.h".
-target_include_directories(displayxr_browser PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/common>
-    $<INSTALL_INTERFACE:common>
-)
-set_target_properties(displayxr_browser PROPERTIES
-    CXX_STANDARD 17
-    CXX_STANDARD_REQUIRED ON
-    POSITION_INDEPENDENT_CODE ON
-)
+# The target lives in common/browser/CMakeLists.txt so a source-only host can
+# add_subdirectory() it alone (see that file).
+add_subdirectory(common/browser)
 
 # ---------------------------------------------------------------------------
 # displayxr::math_xrt — xrt-typed FOV-only wrapper for the DisplayXR runtime
@@ -491,6 +467,13 @@ endif()
 include(common/displayxr_manifest.cmake)
 
 endif() # DISPLAYXR_BUILD_MATH_OPENXR
+
+# The browser's contract tests need only displayxr::browser, so they are not
+# gated on DISPLAYXR_BUILD_MATH_OPENXR.
+if(DISPLAYXR_COMMON_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests/browser)
+endif()
 
 # The selftest harness exercises the OpenXR-typed wrapper (and through it the
 # core), so it needs the full math target.

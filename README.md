@@ -909,7 +909,8 @@ The grid a viewer opens files from. The media player's gallery
 was the first one; the model viewer copied it for its Android samples
 ([displayxr-demo-modelviewer#212](https://github.com/DisplayXR/displayxr-demo-modelviewer/pull/212)).
 This target is the one shared copy of the parts that are not about any one
-kind of content:
+kind of content. Headers are `dxr_browser/<file>.h` (under
+`common/browser/include/`), sources under `common/browser/src/`:
 
 | file | what it is |
 |---|---|
@@ -918,7 +919,7 @@ kind of content:
 | `library.h` | `Library`: items under declared sources (flat, folder tree, grouped by folder), a kind filter, sort orders, folder previews, breadcrumbs; "can the app open it" is the host's callback |
 | `layout.h` | `GridLayout` (tiles in sections under optional headers) and the pure rules: columns by width, rail or drawer, date sections, desktop click selection, view prefs as text |
 | `touch_scroller.h` | `TouchScroller`: drag past a slop, fling with exponential decay, tap, long press |
-| `grid_view.h` | `GridView`: **the drawing seam** (below) |
+| `grid_view.h` | `GridView`: **the drawing seam** (below), plus `SetCentered()` for a grid narrower than its band and `Reset()` |
 | `thumbnail_cache.h`, `thumbnail_feeder.h` | which item's thumbnail is in which of the host's texture slots (least recently drawn goes first, never one drawn this frame), and the per-frame loop that asks the provider and hands thumbnails to the host's upload |
 
 **The drawing seam.** The module computes and the host paints. Each frame
@@ -935,18 +936,43 @@ What stays with an app: anything about one kind of content (the media player's
 stereo classification, 3D grid and slide gesture), platform providers (the
 Windows shell, MediaStore) and the GPU thumbnail atlas.
 
+**Taking it.** `common/browser/` has its own `CMakeLists.txt`: pure C++17, no
+dependency, no displayxr-common option, so a host can take the target alone.
+That suits a leg that only fetches this repo's sources (an Android build that
+never runs the top-level CMake):
+
 ```cmake
+FetchContent_Declare(displayxr_common
+    GIT_REPOSITORY https://github.com/DisplayXR/displayxr-common.git
+    GIT_TAG v2.38.0)
+FetchContent_GetProperties(displayxr_common)
+if(NOT displayxr_common_POPULATED)
+    FetchContent_Populate(displayxr_common)     # sources only
+endif()
+add_subdirectory(${displayxr_common_SOURCE_DIR}/common/browser
+                 ${CMAKE_BINARY_DIR}/dxr_browser EXCLUDE_FROM_ALL)
 target_link_libraries(your_viewer PRIVATE displayxr::browser)
 ```
+
+A host that already brings in the whole project (`FetchContent_MakeAvailable`)
+gets the same `displayxr::browser`. Either way the target's public include root
+holds only `dxr_browser/`, so linking it adds no other displayxr-common header
+to the host's path, and the prefix cannot collide with a host's own `browser/`
+folder.
+
+**The long-press rule.** A press held still on a tile is a tap when released,
+however long it was held, unless the host calls `GridView::TakeLongPress()`
+while it is held; the call that returns true makes it a long press, and its
+release is then no tap. A host with no long-press action never calls it.
 
 A minimal host: one source, a captioned grid, tap to open. The draw calls are
 the host's own.
 
 ```cpp
-#include "browser/browser.h"
+#include "dxr_browser/browser.h"
 using namespace dxr::browser;
 
-Library library;              // no SetSources(): one source, "All"
+Library library;              // library.SetDefaultSource("Samples", true): one source, in provider order
 GridView view;
 ThumbnailFeeder feeder;       // feeder.Reset(16) once: the host has 16 texture slots
 std::vector<size_t> shown;    // the items in grid order
@@ -963,6 +989,7 @@ void OnItems(ContentProvider& provider) {
 void Frame(ContentProvider& provider, const Pointer& in, double now) {
     view.SetViewport(0, topBarH, winW, winH - topBarH);
     view.SetSlop(8 * dp);
+    view.SetCentered(true);   // a few tiles sit in the middle, not at the left
     const int columns = GridColumns(winW / dp);
     const float tile = GridView::TileWidth(winW, columns, gutter);
     view.Build({shown.size()}, false, columns, tile, gutter, 0, tile + captionH);
@@ -977,10 +1004,13 @@ void Frame(ContentProvider& provider, const Pointer& in, double now) {
 
     std::vector<VisibleTile> tiles;
     view.Visible(tiles);
-    std::vector<int64_t> ids;
-    for (const VisibleTile& t : tiles) ids.push_back(library.Items()[shown[t.position]].id);
     feeder.NextFrame();
-    feeder.Pump(provider, ids, 512, 4, [&](int slot, const Thumbnail& t) {
+    const auto idOf = [&](size_t position, int64_t& id) {
+        if (position >= shown.size()) return false;
+        id = library.Items()[shown[position]].id;
+        return true;
+    };
+    feeder.Pump(provider, tiles, idOf, 512, 4, [&](int slot, const Thumbnail& t) {
         return MyTextures.Upload(slot, t.rgba.data(), t.width, t.height);  // false: next frame
     });
 
@@ -998,7 +1028,10 @@ void Frame(ContentProvider& provider, const Pointer& in, double now) {
 
 A provider over bundled files implements only `Refresh`, `TakeItems`,
 `WantThumbnails`, `TakeThumbnail` and `Open`; access, delete and the rest have
-defaults. The contract tests are `tests/browser_*_test.cpp`.
+defaults. When the browser shows again, `view.Reset()` puts the grid back at
+the top with no press in progress. The contract tests are
+`tests/browser/browser_*_test.cpp`; they need only this target, so they build
+and run with `DISPLAYXR_BUILD_MATH_OPENXR=OFF` too.
 
 ## Linux app window (`displayxr::linux_window`, `common/linux/`)
 

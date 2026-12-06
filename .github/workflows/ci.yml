@@ -33,20 +33,22 @@ jobs:
 
   # displayxr::browser on the Android NDK (arm64-v8a): the viewers' Android
   # legs link it, so it must build there with no OpenXR and no platform code.
-  # Compile-only (no device on the runner): the library with -Werror, then the
-  # contract tests as a compile check. The runner image ships the NDK.
+  # Compile-only for Android (no device on the runner): the library with
+  # -Werror, then the contract tests as a compile check; then the tests run on
+  # the runner itself with the OpenXR-typed targets switched off. The runner image ships the NDK.
   browser-android:
     name: browser (Android NDK, arm64-v8a)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
 
-      - name: Configure (NDK toolchain, browser only)
+      # common/browser/ on its own, exactly as a source-only host takes it: no
+      # top-level project, no project-wide option.
+      - name: Configure (NDK toolchain, common/browser alone)
         run: |
-          cmake -S . -B build-android \
+          cmake -S common/browser -B build-android \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
-            -DDISPLAYXR_BUILD_MATH_OPENXR=OFF -DDISPLAYXR_COMMON_BUILD_TESTS=OFF \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-Wall -Wextra -Werror"
 
       - name: Build displayxr::browser
@@ -56,9 +58,18 @@ jobs:
         run: |
           set -eu
           cxx="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang++"
-          for t in tests/browser_*_test.cpp; do
-            "$cxx" -std=c++17 -Wall -Wextra -Werror -Icommon -fsyntax-only "$t"
+          for t in tests/browser/browser_*_test.cpp; do
+            "$cxx" -std=c++17 -Wall -Wextra -Werror -Icommon/browser/include -fsyntax-only "$t"
           done
+
+      # The browser tests are not gated on the OpenXR-typed targets: with them
+      # off the project fetches nothing and still builds and runs the tests
+      # (on the runner itself).
+      - name: Run the contract tests with DISPLAYXR_BUILD_MATH_OPENXR=OFF (host)
+        run: |
+          cmake -S . -B build-noxr -DDISPLAYXR_BUILD_MATH_OPENXR=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-noxr
+          ctest --test-dir build-noxr --output-on-failure -R browser
 
   # displayxr::linux_window (common/linux/) — desktop Linux only. Builds the
   # helper and its contract test on the oldest supported release (22.04) and
@@ -105,7 +116,7 @@ jobs:
         run: |
           set -eu
           for t in browser_library_test browser_layout_test browser_touch_scroller_test browser_thumbnail_cache_test browser_grid_view_test; do
-            ./build/tests/$t
+            ./build/tests/browser/$t
           done
 
       - name: Test (launch contract + SHA-1 cache key)

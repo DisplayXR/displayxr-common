@@ -14,11 +14,11 @@
 //   thumbnail_feeder.h  ThumbnailFeeder: provider -> cache -> the host's upload
 #pragma once
 
-#include "browser/grid_view.h"
-#include "browser/item.h"
-#include "browser/layout.h"
-#include "browser/library.h"
-#include "browser/provider.h"
-#include "browser/thumbnail_cache.h"
-#include "browser/thumbnail_feeder.h"
-#include "browser/touch_scroller.h"
+#include "dxr_browser/grid_view.h"
+#include "dxr_browser/item.h"
+#include "dxr_browser/layout.h"
+#include "dxr_browser/library.h"
+#include "dxr_browser/provider.h"
+#include "dxr_browser/thumbnail_cache.h"
+#include "dxr_browser/thumbnail_feeder.h"
+#include "dxr_browser/touch_scroller.h"
