@@ -1,0 +1,24 @@
+// Copyright 2026, The DisplayXR Project and its contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// displayxr::browser — the content browser shared by the DisplayXR viewers: one header for
+// all of it. See the README's "Content browser" section.
+//
+//   item.h              Item, ItemKind: one entry, of any kind
+//   provider.h          ContentProvider: where items and thumbnails come from
+//   library.h           Library: items under sources and folders, filtered and sorted
+//   layout.h            GridLayout and the pure layout rules (columns, rail, date sections)
+//   touch_scroller.h    TouchScroller: drag, fling, tap, long press
+//   grid_view.h         GridView: the drawing seam (visible tiles, hit testing, scroll)
+//   thumbnail_cache.h   ThumbnailCache: item -> host texture slot, least recently drawn
+//   thumbnail_feeder.h  ThumbnailFeeder: provider -> cache -> the host's upload
+#pragma once
+
+#include "browser/grid_view.h"
+#include "browser/item.h"
+#include "browser/layout.h"
+#include "browser/library.h"
+#include "browser/provider.h"
+#include "browser/thumbnail_cache.h"
+#include "browser/thumbnail_feeder.h"
+#include "browser/touch_scroller.h"
