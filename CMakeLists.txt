@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 # VERSION tracks the NEXT git tag. The tags are the version of record (consumers
 # pin GIT_TAG, nothing reads this field) — it had drifted to 0.4.0 against v2.13.0.
 project(displayxr_common
-    VERSION 2.28.0
+    VERSION 2.38.0
     DESCRIPTION "Shared off-axis Kooima projection math + C++ app scaffolding for DisplayXR 3D displays"
     LANGUAGES C CXX)
 
@@ -74,6 +74,51 @@ target_include_directories(displayxr_csd PUBLIC
     $<INSTALL_INTERFACE:common>
 )
 set_target_properties(displayxr_csd PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON
+    POSITION_INDEPENDENT_CODE ON
+)
+
+# ---------------------------------------------------------------------------
+# displayxr::browser — the content browser shared by the DisplayXR viewers
+#
+# THE grid of items a viewer opens files from (the media player's gallery, the
+# model viewer's samples, a splat picker, the shell's file picker): the item
+# type, the content-provider interface, the library that sorts items into
+# sources and folders, the grid layout, touch scrolling with fling, and the
+# thumbnail slot cache + feeder. Moved from the media player's src/browser/.
+#
+# It draws nothing: GridView says which tiles are on screen and where, and the
+# host paints them with its own UI (Dear ImGui, Vulkan, Direct2D) and uploads
+# thumbnails into its own textures. So: no UI library, no graphics API, no
+# OpenXR, no file I/O (content comes through the provider) — portable C++17
+# for Windows, macOS, Linux and the Android NDK, outside the
+# DISPLAYXR_BUILD_MATH_OPENXR gate like displayxr::csd.
+# ---------------------------------------------------------------------------
+add_library(displayxr_browser STATIC
+    common/browser/browser.h
+    common/browser/grid_view.cpp
+    common/browser/grid_view.h
+    common/browser/item.h
+    common/browser/layout.cpp
+    common/browser/layout.h
+    common/browser/library.cpp
+    common/browser/library.h
+    common/browser/provider.h
+    common/browser/thumbnail_cache.cpp
+    common/browser/thumbnail_cache.h
+    common/browser/thumbnail_feeder.cpp
+    common/browser/thumbnail_feeder.h
+    common/browser/touch_scroller.cpp
+    common/browser/touch_scroller.h
+)
+add_library(displayxr::browser ALIAS displayxr_browser)
+# Consumers include "browser/<file>.h".
+target_include_directories(displayxr_browser PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/common>
+    $<INSTALL_INTERFACE:common>
+)
+set_target_properties(displayxr_browser PROPERTIES
     CXX_STANDARD 17
     CXX_STANDARD_REQUIRED ON
     POSITION_INDEPENDENT_CODE ON

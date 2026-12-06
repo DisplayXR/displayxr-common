@@ -13,6 +13,7 @@ It exposes these CMake targets:
 - **`displayxr::math`** — pure-C off-axis Kooima projection (display-centric + camera-centric rigs, FOV + matrices). Implements the [Kooima algorithm](http://csc.lsu.edu/~kooima/articles/genperspective/) — perspective-correct multiview 3D for physical displays with eye tracking. Linked by **everything**, including the Unity/Unreal engine plug-ins.
 - **`displayxr::common`** — C++17 app scaffolding (depends on `displayxr::math`): logging, Win32 input + window management, OpenXR session/swapchain/frame lifecycle, D2D/DirectWrite text + HUD rendering, the D3D11 reference renderer, window-space-layer UI helpers, the thin app-side atlas-capture helper, and the vendored stb image headers. Linked by **C++ apps only** (runtime test apps, standalone demos) — not by engines.
 - **`displayxr::csd`** — client-side window chrome: the ONE header-bar painter for weaving desktop windows (metrics, hit testing, interaction state, and a premultiplied RGBA raster: a translucent dark material with 14 px rounded top corners, tunable through one `Style`). Window-system neutral and OpenXR-free; the X11 / Wayland glue stays with whoever owns the window. See [Client-side window chrome](#client-side-window-chrome-csd_titlebarh).
+- **`displayxr::browser`** — the content browser shared by the viewers (media player, model viewer, splat viewer, a shell file picker): the item type, the content-provider interface, the library that sorts items into sources and folders, the grid layout, touch scrolling with fling, and the thumbnail slot cache. It draws nothing: `GridView` says which tiles are on screen and where, and the host paints them with its own UI. No UI library, no graphics API, no OpenXR; builds for Windows, macOS, Linux and Android. See [Content browser](#content-browser-displayxrbrowser-commonbrowser).
 
 ## What It Does
 
@@ -900,6 +901,104 @@ target_link_libraries(your_linux_app PRIVATE displayxr::csd)
 
 The title font comes from `DXR_CSD_FONT`, then fontconfig's bold sans-serif,
 then well-known paths. With no font, the bar is drawn without a title.
+
+## Content browser (`displayxr::browser`, `common/browser/`)
+
+The grid a viewer opens files from. The media player's gallery
+([displayxr-demo-mediaplayer#160](https://github.com/DisplayXR/displayxr-demo-mediaplayer/issues/160))
+was the first one; the model viewer copied it for its Android samples
+([displayxr-demo-modelviewer#212](https://github.com/DisplayXR/displayxr-demo-modelviewer/pull/212)).
+This target is the one shared copy of the parts that are not about any one
+kind of content:
+
+| file | what it is |
+|---|---|
+| `item.h` | `Item`: id, name, title, opaque `uri`, `ItemKind` (Image, Video, Model, Splat, Other), host `tags`, date, size, folder, source bits |
+| `provider.h` | `ContentProvider`: where items and thumbnails come from (permission, refresh, `TakeItems`, `WantThumbnails` / `TakeThumbnail`, `Open`, optional delete) |
+| `library.h` | `Library`: items under declared sources (flat, folder tree, grouped by folder), a kind filter, sort orders, folder previews, breadcrumbs; "can the app open it" is the host's callback |
+| `layout.h` | `GridLayout` (tiles in sections under optional headers) and the pure rules: columns by width, rail or drawer, date sections, desktop click selection, view prefs as text |
+| `touch_scroller.h` | `TouchScroller`: drag past a slop, fling with exponential decay, tap, long press |
+| `grid_view.h` | `GridView`: **the drawing seam** (below) |
+| `thumbnail_cache.h`, `thumbnail_feeder.h` | which item's thumbnail is in which of the host's texture slots (least recently drawn goes first, never one drawn this frame), and the per-frame loop that asks the provider and hands thumbnails to the host's upload |
+
+**The drawing seam.** The module computes and the host paints. Each frame
+`GridView` takes the pointer in host pixels and returns the visible tiles as
+rects (`VisibleTile`: grid position, x, y, w, h, pressed). The host draws each
+one with whatever it has: Dear ImGui draw lists, Vulkan quads, Direct2D. It also
+uploads thumbnails into its own textures through `ThumbnailFeeder`'s callback.
+That is why the module needs no UI library, no graphics API, no OpenXR and no
+file access (content comes through the provider, so Android's content URIs and
+APK assets work the same as paths). The chrome around the grid (top bar,
+sources rail, menus) stays the host's.
+
+What stays with an app: anything about one kind of content (the media player's
+stereo classification, 3D grid and slide gesture), platform providers (the
+Windows shell, MediaStore) and the GPU thumbnail atlas.
+
+```cmake
+target_link_libraries(your_viewer PRIVATE displayxr::browser)
+```
+
+A minimal host: one source, a captioned grid, tap to open. The draw calls are
+the host's own.
+
+```cpp
+#include "browser/browser.h"
+using namespace dxr::browser;
+
+Library library;              // no SetSources(): one source, "All"
+GridView view;
+ThumbnailFeeder feeder;       // feeder.Reset(16) once: the host has 16 texture slots
+std::vector<size_t> shown;    // the items in grid order
+
+void OnItems(ContentProvider& provider) {
+    provider.Refresh();
+    std::vector<Item> items;
+    if (provider.TakeItems(items)) {
+        library.SetItems(std::move(items));
+        shown = library.Query(library.Sources()[0], ViewOptions{});
+    }
+}
+
+void Frame(ContentProvider& provider, const Pointer& in, double now) {
+    view.SetViewport(0, topBarH, winW, winH - topBarH);
+    view.SetSlop(8 * dp);
+    const int columns = GridColumns(winW / dp);
+    const float tile = GridView::TileWidth(winW, columns, gutter);
+    view.Build({shown.size()}, false, columns, tile, gutter, 0, tile + captionH);
+
+    if (in.pressed) view.Press(in.x, in.y, now);
+    if (in.moved) view.Move(in.x, in.y, now);
+    size_t tapped;
+    if (in.released && view.Release(now, tapped))
+        provider.Open(library.Items()[shown[tapped]].id);
+    if (in.wheel) view.Wheel(in.wheel);
+    view.Update(now);
+
+    std::vector<VisibleTile> tiles;
+    view.Visible(tiles);
+    std::vector<int64_t> ids;
+    for (const VisibleTile& t : tiles) ids.push_back(library.Items()[shown[t.position]].id);
+    feeder.NextFrame();
+    feeder.Pump(provider, ids, 512, 4, [&](int slot, const Thumbnail& t) {
+        return MyTextures.Upload(slot, t.rgba.data(), t.width, t.height);  // false: next frame
+    });
+
+    MyClip(0, topBarH, winW, winH - topBarH);
+    for (const VisibleTile& t : tiles) {
+        const Item& item = library.Items()[shown[t.position]];
+        int slot;
+        if (feeder.Use(item.id, slot)) MyDrawImage(slot, t.x, t.y, t.w, t.w);
+        else MyDrawPlaceholder(item.kind, t.x, t.y, t.w, t.w);
+        if (t.pressed) MyDrawHighlight(t.x, t.y, t.w, t.h);
+        MyDrawText(item.Caption(), t.x, t.y + t.w, t.w, captionH);
+    }
+}
+```
+
+A provider over bundled files implements only `Refresh`, `TakeItems`,
+`WantThumbnails`, `TakeThumbnail` and `Open`; access, delete and the rest have
+defaults. The contract tests are `tests/browser_*_test.cpp`.
 
 ## Linux app window (`displayxr::linux_window`, `common/linux/`)
 
