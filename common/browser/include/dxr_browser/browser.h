@@ -12,8 +12,10 @@
 //   grid_view.h         GridView: the drawing seam (visible tiles, hit testing, scroll)
 //   thumbnail_cache.h   ThumbnailCache: item -> host texture slot, least recently drawn
 //   thumbnail_feeder.h  ThumbnailFeeder: provider -> cache -> the host's upload
+//   grid_3d.h           the 3D grid: pair crops, depth shift, border fade, view maths, mode borrow
 #pragma once
 
+#include "dxr_browser/grid_3d.h"
 #include "dxr_browser/grid_view.h"
 #include "dxr_browser/item.h"
 #include "dxr_browser/layout.h"

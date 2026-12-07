@@ -27,6 +27,7 @@ endif()
 
 add_library(displayxr_browser STATIC
     include/dxr_browser/browser.h
+    include/dxr_browser/grid_3d.h
     include/dxr_browser/grid_view.h
     include/dxr_browser/item.h
     include/dxr_browser/layout.h
@@ -35,6 +36,7 @@ add_library(displayxr_browser STATIC
     include/dxr_browser/thumbnail_cache.h
     include/dxr_browser/thumbnail_feeder.h
     include/dxr_browser/touch_scroller.h
+    src/grid_3d.cpp
     src/grid_view.cpp
     src/layout.cpp
     src/library.cpp

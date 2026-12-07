@@ -166,6 +166,17 @@ void TestViewPrefs() {
     CHECK(Near(ParseViewPrefs("card=9999", 120.0f, 320.0f).cardW, 320.0f), "a card too wide: the largest");
     CHECK(Near(ParseViewPrefs("card=-5", 120.0f, 320.0f).cardW, 120.0f), "a card too narrow: the smallest");
     {
+        ViewPrefs g;
+        CHECK(!g.grid3D, "the 3D grid starts off");
+        g.grid3D = true;
+        const std::string t = FormatViewPrefs(g);
+        CHECK(t.find("grid3d=on\n") != std::string::npos, "the 3D grid on is written");
+        CHECK(ParseViewPrefs(t, 120.0f, 320.0f) == g, "...and read back");
+        CHECK(!ParseViewPrefs("grid3d=off\n", 120.0f, 320.0f).grid3D, "grid3d=off reads off");
+        CHECK(!ParseViewPrefs("grid3d=yes\n", 120.0f, 320.0f).grid3D, "a bad value keeps off");
+        CHECK(FormatViewPrefs(ViewPrefs{}).find("grid3d") == std::string::npos, "off is not written");
+    }
+    {
         ViewPrefs place;
         place.source = "Media folders";
         place.folder = "C:/Users/me/Videos/Holiday 2025/";

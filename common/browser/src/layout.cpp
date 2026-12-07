@@ -181,6 +181,7 @@ std::string FormatViewPrefs(const ViewPrefs& prefs) {
                   (int)std::lround(prefs.cardW), prefs.order == SortOrder::OldestFirst ? "oldest" : "newest");
     std::string out = buf;
     if (!prefs.source.empty()) out += "source=" + prefs.source + "\nfolder=" + prefs.folder + "\n";
+    if (prefs.grid3D) out += "grid3d=on\n";  // off is the default: an older file reads the same
     return out;
 }
 
@@ -208,6 +209,9 @@ ViewPrefs ParseViewPrefs(const std::string& text, float cardMin, float cardMax) 
             p.source = value;
         } else if (key == "folder") {
             p.folder = value;
+        } else if (key == "grid3d") {
+            if (value == "on") p.grid3D = true;
+            else if (value == "off") p.grid3D = false;
         } else if (key == "sort") {
             if (value == "oldest") p.order = SortOrder::OldestFirst;
             else if (value == "newest") p.order = SortOrder::NewestFirst;

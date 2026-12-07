@@ -921,6 +921,7 @@ kind of content. Headers are `dxr_browser/<file>.h` (under
 | `touch_scroller.h` | `TouchScroller`: drag past a slop, fling with exponential decay, tap, long press |
 | `grid_view.h` | `GridView`: **the drawing seam** (below), plus `SetCentered()` for a grid narrower than its band and `Reset()` |
 | `thumbnail_cache.h`, `thumbnail_feeder.h` | which item's thumbnail is in which of the host's texture slots (least recently drawn goes first, never one drawn this frame), and the per-frame loop that asks the provider and hands thumbnails to the host's upload |
+| `grid_3d.h` | the 3D grid's pure maths: where a tile's second picture is (`PairPacking`, `OtherViewRegion`, `SecondViewKey`), the per-tile depth shift and the zoom that makes room for it (`TileDepth`, `DepthPolicy`, `TileShift`, `PairCrops`; `AuthoredDepth()` for a pair already converged), the flat border fade (`TileFade`, `FadeWeight`), the UI-rect to per-view quad and scissor (`ViewQuad`, `ViewScissor`, `ShowsSecond`), the frame the host's renderer draws (`Grid3DFrame`), and the rendering-mode borrow (`BrowserMode`, `ModeBorrow`) |
 
 **The drawing seam.** The module computes and the host paints. Each frame
 `GridView` takes the pointer in host pixels and returns the visible tiles as
@@ -932,9 +933,30 @@ file access (content comes through the provider, so Android's content URIs and
 APK assets work the same as paths). The chrome around the grid (top bar,
 sources rail, menus) stays the host's.
 
+**The 3D grid** (`grid_3d.h`). With the panel in its 3D mode a tile can show a
+pair of pictures: the first in the views that show the left image, the second
+in the others (`ShowsSecond(view, cols)`; a 2x2 quad mode alternates by
+column). The host keeps drawing its 2D UI as the flat chrome, transparent over
+the tiles, and draws the tiles itself into its projection layer at the rects the
+UI laid out that frame: it fills a `Grid3DFrame` (one `PairTile` per tile, the
+clip, the background, the fade) and, per view, draws each tile's quad
+(`ViewQuad`) inside the clip (`ViewScissor`), sampling the view's crop and
+fading to the background over the border (`FadeWeight` is the shader's
+reference), so a tile's edge sits at the display plane. A tile's depth is a
+shift of the two crops (`PairCrops`): measured pairs go just behind the plane
+(`DepthPolicy`), authored pairs stay as made (`AuthoredDepth()`). The shift is in
+tile widths, so a tile keeps its proportions in depth at any size. In 2D the
+host draws the first picture alone, as before. While the browser shows it
+borrows a rendering mode (`ModeBorrow`: flat, or the 3D mode when the 3D grid
+is on, `BrowserMode`) and hands back the app's own on close. `ViewPrefs::grid3D`
+(`grid3d=on`) keeps the choice between launches. The media player's
+`src/browser/StereoGrid.h` is where this came from; it keeps its own copy for
+now.
+
 What stays with an app: anything about one kind of content (the media player's
-stereo classification, 3D grid and slide gesture), platform providers (the
-Windows shell, MediaStore) and the GPU thumbnail atlas.
+stereo classification and depth measurement, its slide gesture), platform
+providers (the Windows shell, MediaStore), the GPU thumbnail atlas and the
+renderer that draws the 3D grid.
 
 **Taking it.** `common/browser/` has its own `CMakeLists.txt`: pure C++17, no
 dependency, no displayxr-common option, so a host can take the target alone.
@@ -944,7 +966,7 @@ never runs the top-level CMake):
 ```cmake
 FetchContent_Declare(displayxr_common
     GIT_REPOSITORY https://github.com/DisplayXR/displayxr-common.git
-    GIT_TAG v2.38.0)
+    GIT_TAG v2.39.0)
 FetchContent_GetProperties(displayxr_common)
 if(NOT displayxr_common_POPULATED)
     FetchContent_Populate(displayxr_common)     # sources only
