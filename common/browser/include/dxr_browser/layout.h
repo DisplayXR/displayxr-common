@@ -46,8 +46,9 @@ float RailWidth(float content, float screenWidth, float minWidth, float maxFract
 // The filters in the chip row show their own state, so they are not counted.
 bool ViewOptionsAreDefault(const ViewOptions& options, bool showUnsupported);
 
-// Desktop: how the browser looks, kept between launches: grid or details, the cards'
-// width (design px), the sort, and the place last shown (a source by name and its folder). As text, one "key=value" a line ("view=details",
+// How the browser looks, kept between launches: grid or details, the cards' width (design
+// px), the sort, the place last shown (a source by name and its folder), and whether the
+// grid shows its thumbnails in 3D (grid_3d.h; off on a fresh install). As text, one "key=value" a line ("view=details",
 // "card=200", "sort=oldest"); a line it does not know is skipped and a bad value keeps the
 // default, so an older or a newer file still reads.
 struct ViewPrefs {
@@ -56,9 +57,10 @@ struct ViewPrefs {
     SortOrder order = SortOrder::NewestFirst;
     std::string source;  // empty: the browser's own start (Recents, or the first with items)
     std::string folder;
+    bool grid3D = false;  // "grid3d=on": the 3D grid (the panel in its 3D mode while the browser shows)
     bool operator==(const ViewPrefs& o) const {
         return details == o.details && cardW == o.cardW && order == o.order && source == o.source &&
-               folder == o.folder;
+               folder == o.folder && grid3D == o.grid3D;
     }
     bool operator!=(const ViewPrefs& o) const { return !(*this == o); }
 };
