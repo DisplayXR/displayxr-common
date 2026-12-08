@@ -298,8 +298,8 @@ fired whenever someone typed in a DisplayXR window.
 - **Other legs:** decode your key event into a `dxr::ModeKeyEvent` (scancode digit, V, modifiers, repeat),
   call `dxr::ResolveModeKey()` before your bare-key handlers, then `dxr::ApplyModeKey()` on your `InputState`.
   Do not pass keys typed into a text field.
-- **Legacy option:** a user whose chord setting is `"V"` gets the old bare keys back
-  (`InputState::modeKeysBareV = true`).
+- **Legacy option:** a user whose chord setting is `"V"` keeps bare V as the toggle and gets no direct
+  2D / 3D keys (`InputState::modeKeysBareV = true`).
 - **For one release:** a bare V raises `InputState::modeKeyHintRequested`. Show `dxr::kModeChordHint`
   ("2D/3D is now Ctrl+Shift+3") in a toast and clear the flag.
 

@@ -105,7 +105,7 @@ struct InputState {
     uint32_t renderingModeCount = 0;            // Set from xrEnumerateDisplayRenderingModesDXR
     bool cycleRenderingModeRequested = false;   // Ctrl+Shift+3 / mode button: 2D/3D toggle (two modes) or cycle
     int32_t absoluteRenderingModeRequested = -1; // Ctrl+Shift+2/1, 2-8 keys / config: jump to this mode (-1 = none)
-    bool modeKeysBareV = false;                 // the user's chord setting is "V": the old bare V / 0 / 1 keys
+    bool modeKeysBareV = false;                 // the user's chord setting is "V": bare V toggles, no direct keys
     bool modeKeyHintRequested = false;          // bare V under the chord: show dxr::kModeChordHint, then clear
 
     // Camera vs display mode toggle (C key)

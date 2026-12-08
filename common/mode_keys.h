@@ -17,8 +17,8 @@
  * The Windows handler (input_handler.cpp) does this; a hand-rolled handler
  * (Linux, macOS, Android) does the same with its own scancodes.
  *
- * A user whose chord setting is "V" (the one legacy option) gets the old bare
- * keys back: set InputState::modeKeysBareV. Otherwise a bare V raises
+ * A user whose chord setting is "V" (the one legacy option) keeps bare V as the
+ * toggle and gets no direct 2D / 3D keys: set InputState::modeKeysBareV. Otherwise a bare V raises
  * InputState::modeKeyHintRequested for one release, so the app can show
  * kModeChordHint in a toast. Do not route key events typed into a text field
  * through here.
@@ -54,7 +54,7 @@ enum class ModeKeyAction
     Hint,   //!< bare V under the chord: show kModeChordHint (consumed, does nothing else)
 };
 
-//! @param bareV  the user's chord setting is "V": bare V toggles, bare 0 / 1 = 2D / 3D.
+//! @param bareV  the user's chord setting is "V": bare V toggles; no direct 2D / 3D keys.
 inline ModeKeyAction ResolveModeKey(const ModeKeyEvent& e, bool bareV)
 {
     if (e.repeat) {
@@ -64,10 +64,7 @@ inline ModeKeyAction ResolveModeKey(const ModeKeyEvent& e, bool bareV)
     const bool noMods = !e.ctrl && !e.shift && !e.alt && !e.meta;
     if (bareV) {
         if (!noMods) return ModeKeyAction::None;
-        if (e.isV) return ModeKeyAction::Toggle;
-        if (e.digit == 0) return ModeKeyAction::To2D;
-        if (e.digit == 1) return ModeKeyAction::To3D;
-        return ModeKeyAction::None;
+        return e.isV ? ModeKeyAction::Toggle : ModeKeyAction::None;
     }
     if (e.ctrl && e.shift && !e.alt && !e.meta) {
         switch (e.digit) {
