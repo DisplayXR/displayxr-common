@@ -138,12 +138,14 @@ static void TestTriggerLatch()
     // A tap that never settles restores the factor it found.
     s = dxr::GamepadSample{};
     s.active = true;
-    st.viewParams.parallaxFactor = 0.8f;
+    st.viewParams.steadyParallaxFactor = st.viewParams.parallaxFactor = 0.8f;
     s.triggerLeft = 0.5f;
     dxr::GamepadActionsApply(pad, s, t + 2.0, st);
-    CHECK(Near(st.viewParams.parallaxFactor, 0.5f));
+    CHECK(Near(st.viewParams.steadyParallaxFactor, 0.5f)); // the tuned target
+    CHECK(Near(st.viewParams.parallaxFactor, 0.5f));       // seeded in lockstep
     s.triggerLeft = 0.0f;
     dxr::GamepadActionsApply(pad, s, t + 2.0 + dt, st);
+    CHECK(Near(st.viewParams.steadyParallaxFactor, 0.8f));
     CHECK(Near(st.viewParams.parallaxFactor, 0.8f));
 }
 

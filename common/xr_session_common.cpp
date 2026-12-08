@@ -504,8 +504,9 @@ void XrSessionUpdateModeSwitch(XrSessionManager& xr, InputState& state, float dt
 
     const dxr::ModeSwitchFrame f = xr.modeSwitch.step(
         dt, canRequest ? target : -1, xr.renderingModeCount, xr.renderingModeViewCounts,
-        xr.currentModeIndex, state.viewParams.steadyIpdFactor);
-    state.viewParams.ipdFactor = f.ipd; // the rig render value this frame
+        xr.currentModeIndex, state.viewParams.steadyIpdFactor, state.viewParams.steadyParallaxFactor);
+    state.viewParams.ipdFactor = f.ipd;           // the rig render values this frame; the
+    state.viewParams.parallaxFactor = f.parallax; // steady* twins keep the user's setting
     if (f.fire && canRequest) {
         xr.pfnRequestDisplayRenderingModeEXT(xr.session, f.mode);
     }

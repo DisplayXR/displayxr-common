@@ -153,11 +153,16 @@ bool UpdateInputState(InputState& state, UINT msg, WPARAM wParam, LPARAM lParam)
             if (!state.cameraMode && v > 1.0f) v = 1.0f;
             state.viewParams.steadyIpdFactor = v;
             state.viewParams.ipdFactor = v;
+            state.viewParams.steadyParallaxFactor = v;
             state.viewParams.parallaxFactor = v;
         } else if (ctrl) {
-            state.viewParams.parallaxFactor *= factor;
-            if (state.viewParams.parallaxFactor < 0.0f) state.viewParams.parallaxFactor = 0.0f;
-            if (state.viewParams.parallaxFactor > 1.0f) state.viewParams.parallaxFactor = 1.0f;
+            // steadyParallaxFactor is the tuned target ModeSwitch ramps toward;
+            // parallaxFactor is seeded in lockstep (same reason as ipd above).
+            float p = state.viewParams.steadyParallaxFactor * factor;
+            if (p < 0.0f) p = 0.0f;
+            if (p > 1.0f) p = 1.0f;
+            state.viewParams.steadyParallaxFactor = p;
+            state.viewParams.parallaxFactor = p;
         } else if (alt) {
             if (state.cameraMode) {
                 state.viewParams.invConvergenceDistance *= factor;
@@ -233,6 +238,7 @@ bool UpdateInputState(InputState& state, UINT msg, WPARAM wParam, LPARAM lParam)
             if (v < 0.1f) v = 0.1f;
             state.viewParams.steadyIpdFactor = v;
             state.viewParams.ipdFactor = v;
+            state.viewParams.steadyParallaxFactor = v;
             state.viewParams.parallaxFactor = v;
             break;
         }
@@ -243,6 +249,7 @@ bool UpdateInputState(InputState& state, UINT msg, WPARAM wParam, LPARAM lParam)
             if (!state.cameraMode && v > 1.0f) v = 1.0f;
             state.viewParams.steadyIpdFactor = v;
             state.viewParams.ipdFactor = v;
+            state.viewParams.steadyParallaxFactor = v;
             state.viewParams.parallaxFactor = v;
             break;
         }
@@ -534,6 +541,7 @@ void UpdateCameraMovement(InputState& state, float deltaTime, float displayHeigh
         // the ramped ipdFactor is always <= steady <= ceiling, so this never clips it.
         if (state.viewParams.steadyIpdFactor > ipdMax) state.viewParams.steadyIpdFactor = ipdMax;
         if (state.viewParams.ipdFactor > ipdMax) state.viewParams.ipdFactor = ipdMax;
+        if (state.viewParams.steadyParallaxFactor > ipdMax) state.viewParams.steadyParallaxFactor = ipdMax;
         if (state.viewParams.parallaxFactor > ipdMax) state.viewParams.parallaxFactor = ipdMax;
     }
 }
