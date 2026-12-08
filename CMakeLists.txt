@@ -280,6 +280,7 @@ set(DISPLAYXR_COMMON_SOURCES
     common/atlas_capture.h
     common/view_params.h
     common/input_state.h  # platform-neutral InputState (input_handler.h includes it)
+    common/mode_keys.h    # header-only 2D/3D keys: Ctrl+Shift+3/2/1 (bare V / 0 / 1 retired)
     common/gamepad_actions.cpp       # OpenXR actions on /user/gamepad -> InputState (every platform)
     common/gamepad_actions_apply.cpp # its pure sample -> InputState mapping
     common/gamepad_actions.h

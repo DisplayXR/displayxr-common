@@ -6,6 +6,7 @@
  */
 
 #include "input_handler.h"
+#include "mode_keys.h"
 #include "display3d_view.h"
 #include "rig_mode.h"  // shared display<->camera rig toggle + reset (C / SPACE)
 #include "dxr_view_math.h"  // dxr_rig_max_ipd_factor (camera-rig IPD comfort ceiling)
@@ -193,6 +194,22 @@ bool UpdateInputState(InputState& state, UINT msg, WPARAM wParam, LPARAM lParam)
             state.transparentBgToggleRequested = true;
             return true;
         }
+        {
+            // The 2D/3D keys first (mode_keys.h), so the chord shadows the
+            // bare keys below. Physical keys: lParam's scancode, not wParam.
+            const UINT sc = (UINT)((lParam >> 16) & 0xFF);
+            const bool extended = (lParam & (1 << 24)) != 0;
+            dxr::ModeKeyEvent mk;
+            mk.ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            mk.shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            mk.alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+            mk.meta = (GetKeyState(VK_LWIN) & 0x8000) != 0 || (GetKeyState(VK_RWIN) & 0x8000) != 0;
+            // Set-1 scancodes: 0x02-0x0A = top-row 1-9, 0x0B = 0, 0x2F = V.
+            if (!extended && sc >= 0x02 && sc <= 0x0B) mk.digit = (sc == 0x0B) ? 0 : (int)sc - 1;
+            mk.isV = !extended && sc == 0x2F;
+            mk.repeat = (lParam & (1 << 30)) != 0;
+            if (dxr::ApplyModeKey(state, dxr::ResolveModeKey(mk, state.modeKeysBareV))) return true;
+        }
         switch (wParam) {
         case 'W': state.keyW = true; break;
         case 'A': state.keyA = true; break;
@@ -251,16 +268,6 @@ bool UpdateInputState(InputState& state, UINT msg, WPARAM wParam, LPARAM lParam)
                 state.hudVisible = !state.hudVisible;
             }
             break;
-        case 'V':
-            // V = the 2D/3D key. The handler only raises the request; the
-            // target is resolved where the mode table lives
-            // (XrSessionUpdateModeSwitch -> dxr::ModeTable::cycleTarget): with
-            // two modes (runtime #2766) it toggles between the table's flat()
-            // and stereo() modes; with more (an older runtime) it cycles to the
-            // next mode, as before. An app that consumes the flag itself and
-            // cycles (current + 1) % count gets the same toggle with two modes.
-            state.cycleRenderingModeRequested = true;
-            break;
         case 'I':
             // Snapshot the multi-view atlas to a PNG. Render thread
             // consumes the flag after xrEndFrame.
@@ -272,18 +279,9 @@ bool UpdateInputState(InputState& state, UINT msg, WPARAM wParam, LPARAM lParam)
             // xrRequestFilePickerDXR, polls events for the completion.
             state.filePickerRequestRequested = true;
             break;
-        // Digits. XrSessionUpdateModeSwitch resolves them through
-        // dxr::ModeTable::digitTarget once the table is filled: 0 = the flat()
-        // mode, 1 = the stereo() mode when there are exactly two modes (the
-        // same thing as mode index 1 on such a runtime), 2-8 = that mode index.
-        // 2-8 stay gated on the count, so they are inert with two modes and
-        // still address their mode on an older runtime that reports more.
-        case '0':
-            state.absoluteRenderingModeRequested = 0; // 2D mode (flat())
-            break;
-        case '1':
-            if (state.renderingModeCount > 1) state.absoluteRenderingModeRequested = 1; // 3D (stereo()) with two modes
-            break;
+        // Bare 2-8 address that mode index on an older runtime that reports
+        // more than two modes, and are inert with two. Bare 0 / 1 (2D / 3D)
+        // and V are retired: the 2D/3D keys are handled above (mode_keys.h).
         case '2':
             if (state.renderingModeCount > 2) state.absoluteRenderingModeRequested = 2;
             break;

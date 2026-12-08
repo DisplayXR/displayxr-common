@@ -216,3 +216,10 @@ target_link_libraries(displayxr_gamepad_actions_test PRIVATE displayxr::common)
 set_target_properties(displayxr_gamepad_actions_test PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME displayxr_gamepad_actions_test COMMAND displayxr_gamepad_actions_test)
+
+# The 2D/3D keys (mode_keys.h): Ctrl+Shift+3/2/1, bare V / 0 / 1 retired.
+add_executable(displayxr_mode_keys_test mode_keys_test.cpp)
+target_link_libraries(displayxr_mode_keys_test PRIVATE displayxr::common)
+set_target_properties(displayxr_mode_keys_test PROPERTIES
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+add_test(NAME displayxr_mode_keys_test COMMAND displayxr_mode_keys_test)

@@ -95,14 +95,18 @@ struct InputState {
     // xrRequestDisplayRenderingModeDXR calls; the actual current mode is
     // never mirrored here.
     //
-    // Two-mode contract (runtime #2766): with exactly two modes, V means
-    // "toggle 2D/3D", 0 means "2D" and 1 means "3D"; XrSessionUpdateModeSwitch
-    // resolves them by meaning through xr.renderingModeTable (and refreshes
-    // renderingModeCount from it). With more modes (older runtimes) V cycles
-    // and every digit addresses its mode index, as before.
+    // The keys are Ctrl+Shift+3 = toggle, Ctrl+Shift+2 = 2D, Ctrl+Shift+1 = 3D
+    // (mode_keys.h; the bare V / 0 / 1 keys are retired). Two-mode contract
+    // (runtime #2766): with exactly two modes the toggle means "2D <-> 3D",
+    // 0 means "2D" and 1 means "3D"; XrSessionUpdateModeSwitch resolves them by
+    // meaning through xr.renderingModeTable (and refreshes renderingModeCount
+    // from it). With more modes (older runtimes) the toggle cycles and the bare
+    // 2-8 keys address their mode index, as before.
     uint32_t renderingModeCount = 0;            // Set from xrEnumerateDisplayRenderingModesDXR
-    bool cycleRenderingModeRequested = false;   // V key / mode button: 2D/3D toggle (two modes) or cycle
-    int32_t absoluteRenderingModeRequested = -1; // 0-8 keys / config: jump to this mode (-1 = none)
+    bool cycleRenderingModeRequested = false;   // Ctrl+Shift+3 / mode button: 2D/3D toggle (two modes) or cycle
+    int32_t absoluteRenderingModeRequested = -1; // Ctrl+Shift+2/1, 2-8 keys / config: jump to this mode (-1 = none)
+    bool modeKeysBareV = false;                 // the user's chord setting is "V": the old bare V / 0 / 1 keys
+    bool modeKeyHintRequested = false;          // bare V under the chord: show dxr::kModeChordHint, then clear
 
     // Camera vs display mode toggle (C key)
     bool cameraMode = false;
