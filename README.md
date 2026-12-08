@@ -163,7 +163,7 @@ MAX view count across rendering modes moved to a second view configuration,
 `xrEnumerateViewConfigurations` advertises **only** when the instance enabled `XR_DXR_display_info`. It is
 fixed for the instance lifetime (4 on `sim_display`, 2 on a stereo panel).
 
-So **any** app whose per-frame view count comes from the active DXR rendering mode (the V / 0 / 1 mode keys, or 1-8 on an older multi-mode runtime,
+So **any** app whose per-frame view count comes from the active DXR rendering mode (the Ctrl+Shift+3 / 2 / 1 mode keys, or 2-8 on an older multi-mode runtime,
 `xrEnumerateDisplayRenderingModesDXR`) or that sizes zone tiles from the reported view count must begin its
 session with `PRIMARY_MULTIVIEW_DXR` — otherwise it goes black in `sim_display`'s Quad mode, which is always
 enumerable on a dev box. An app hardcoded to 2 views stays on `PRIMARY_STEREO` and needs none of this.
@@ -281,11 +281,27 @@ every `XrEventDataRenderingModeChangedDXR`.
 - **Windows** (`XrSessionManager` apps): call `XrSessionRefreshRenderingModes(xr)` once after `xrCreateSession`
   in place of the hand-written enumerate loop. It fills `xr.renderingModeTable` and the existing
   `renderingMode*` arrays (each mode in the slot named by its `modeIndex`) and syncs `currentModeIndex`;
-  `PollEvents` re-reads it on every mode-changed event, and `XrSessionUpdateModeSwitch` resolves V / 0 / 1 by
+  `PollEvents` re-reads it on every mode-changed event, and `XrSessionUpdateModeSwitch` resolves the toggle / 2D / 3D requests by
   meaning through it. The helpers do **not** recreate the swapchain when a layout changes. Apps that keep
   their own loop still work: until the table is filled every helper uses the arrays exactly as before.
 - **Other legs:** keep one `dxr::ModeTable` per session and feed `table.cycleTarget(currentMode)` /
   `table.digitTarget(digit)` to `ModeSwitch::step()` below.
+
+### The 2D/3D keys (`mode_keys.h`) — every app, every platform
+
+DisplayXR's 2D/3D keys are **Ctrl+Shift+3 = toggle, Ctrl+Shift+2 = 2D, Ctrl+Shift+1 = 3D**, matched on the
+physical top-row digit key (so every keyboard layout presses the same key; macOS uses Control, never
+Command). Ctrl+Shift+4 is reserved for conversion. The bare **V / 0 / 1** keys are retired, because they
+fired whenever someone typed in a DisplayXR window.
+
+- **Windows:** `input_handler.cpp` does this for you, before its other keys.
+- **Other legs:** decode your key event into a `dxr::ModeKeyEvent` (scancode digit, V, modifiers, repeat),
+  call `dxr::ResolveModeKey()` before your bare-key handlers, then `dxr::ApplyModeKey()` on your `InputState`.
+  Do not pass keys typed into a text field.
+- **Legacy option:** a user whose chord setting is `"V"` gets the old bare keys back
+  (`InputState::modeKeysBareV = true`).
+- **For one release:** a bare V raises `InputState::modeKeyHintRequested`. Show `dxr::kModeChordHint`
+  ("2D/3D is now Ctrl+Shift+3") in a toast and clear the flag.
 
 ### Smooth 2D↔3D transitions (`mode_switch.h`) — every app, every platform
 
@@ -316,7 +332,7 @@ no platform headers), so the same file serves the native apps, the demos, the An
 **Wiring — one call per frame, before `xrLocateViews`:**
 
 - **Windows** (`XrSessionManager` apps): `XrSessionUpdateModeSwitch(xr, inputState, dt)`. It consumes the
-  V / 0-8 request flags from `input_handler` (resolved through `xr.renderingModeTable` once it is filled, see
+  mode request flags from `input_handler` (Ctrl+Shift+3 / 2 / 1, and 2-8 on an older runtime) (resolved through `xr.renderingModeTable` once it is filled, see
   above), writes `inputState.viewParams.ipdFactor`, and issues the request.
 - **Every other leg** (macOS, Linux, Android, engines — they carry their own session code):
 
@@ -343,8 +359,8 @@ request must not desynchronise the app); `steadyIpd` is the user-tuned full-3D v
 — edit *that* from the +/- keys, not `ipdFactor`, which is the ramp's output). An app that computes its own
 Kooima instead of declaring an `XR_DXR_view_rig` scales its eye separation by `f.ipd` before the projection.
 
-**Mode changes the app did not ask for are not eased.** A runtime-owned V press in a `_hosted` / legacy app,
-the workspace shell's Ctrl+V, or an agent's mode request reach the app only as `XrEventDataRenderingModeChangedDXR`
+**Mode changes the app did not ask for are not eased.** A runtime-owned 2D/3D key in a `_hosted` / legacy app,
+the workspace shell's mode key, or an agent's mode request reach the app only as `XrEventDataRenderingModeChangedDXR`
 after the fact; the app updates `currentMode` and renders the new mode at steady disparity.
 
 **Reference wiring:** the runtime's `cube_handle_*` test apps (Windows: `XrSessionUpdateModeSwitch`; macOS:
