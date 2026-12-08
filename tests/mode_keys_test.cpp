@@ -83,8 +83,8 @@ static void TestBareKeysRetired()
 static void TestLegacyBareV()
 {
     CHECK(ResolveModeKey(Bare(-1, true), true) == ModeKeyAction::Toggle);
-    CHECK(ResolveModeKey(Bare(0), true) == ModeKeyAction::To2D);
-    CHECK(ResolveModeKey(Bare(1), true) == ModeKeyAction::To3D);
+    CHECK(ResolveModeKey(Bare(0), true) == ModeKeyAction::None); // legacy keeps V only
+    CHECK(ResolveModeKey(Bare(1), true) == ModeKeyAction::None);
     CHECK(ResolveModeKey(Chord(3), true) == ModeKeyAction::None); // the setting picks ONE binding
     ModeKeyEvent e = Bare(-1, true);
     e.ctrl = true;
