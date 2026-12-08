@@ -331,12 +331,13 @@ midpoint. 2D is framed for the nominal viewer: on tracked display hardware the d
 eyes in a 1-view mode, so the runtime renders 2D from the rest pose. An ipd-only ramp therefore ended with
 the viewpoint jumping by the head's offset from nominal. `parallaxFactor` 0 lerps the eye centre to the rest
 pose — `(0, 0, nominal z)` in canvas space — through the same shared eye-factor math on the display rig, the
-camera rig and the app-side Kooima fallback (`dxr_display3d_apply_eye_factors_n`), so landing there is exactly
-the eye the runtime uses for an untracked 2D frame. While idle in 2D (and on the frames between a fired 2D
-request and its mode-changed event) `f.parallax` is held at 0, so 2D stays at rest on a display that tracks
-in 2D too. One residual: the runtime's untracked eye sits in front of the **display** centre, while
-parallax 0 puts it in front of the **canvas** centre, so a window that is not centred on the display still
-moves by its offset from the display centre at the cut (a full-screen app does not).
+camera rig and the app-side Kooima fallback (`dxr_display3d_apply_eye_factors_n`). While idle in 2D (and on
+the frames between a fired 2D request and its mode-changed event) `f.parallax` is held at 0, and the runtime
+applies the app's rig factors in 2D too. So the 2D eye is computed by the same function from the same
+factors as the end of the glide: at parallax 0 the eye position the display reports (tracked, or the
+runtime's untracked eye) drops out, and both land on the canvas-centred rest pose, windowed or full-screen.
+Measured on macOS with a windowed app and a simulated head swaying ±150 mm: the last 3D frame of the glide and
+the first 2D frame match with zero best-fit pixel shift.
 
 It restores the app's **tuned** `ipdFactor` and `parallaxFactor`, not 1.0, and it is header-only and dependency-free (no OpenXR,
 no platform headers), so the same file serves the native apps, the demos, the Android legs (through
