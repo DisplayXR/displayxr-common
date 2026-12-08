@@ -19,7 +19,16 @@ struct ViewParams {
                                         // +/- keys and shift+wheel edit THIS (and the
                                         // camera ceiling clamp clips THIS); ModeSwitch
                                         // ramps ipdFactor toward it on a 2D↔3D switch.
-    float parallaxFactor = 1.0f;        // [0, 1] — 0=no head tracking, 1=full
+    float parallaxFactor = 1.0f;        // [0, 1] — 0=no head tracking (eye at the rest
+                                        // pose), 1=full. Per-frame RENDER output, like
+                                        // ipdFactor: ModeSwitch ramps it to 0 on the way
+                                        // into 2D (so 2D lands on the rest pose) and back
+                                        // up on the way out; equals steadyParallaxFactor
+                                        // when idle in 3D, 0 in 2D.
+    float steadyParallaxFactor = 1.0f;  // [0, 1] — user-tuned full-3D parallax target.
+                                        // Ctrl+wheel, the gamepad's left trigger, +/- and
+                                        // shift+wheel edit THIS; ModeSwitch ramps
+                                        // parallaxFactor toward it.
 
     // Display-centric mode
     float perspectiveFactor = 1.0f;     // [0.1, 10] — scales eye in Kooima only

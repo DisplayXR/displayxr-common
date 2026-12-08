@@ -223,3 +223,11 @@ target_link_libraries(displayxr_mode_keys_test PRIVATE displayxr::common)
 set_target_properties(displayxr_mode_keys_test PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME displayxr_mode_keys_test COMMAND displayxr_mode_keys_test)
+
+# The parallax half of the 2D/3D transition (mode_switch.h): the viewpoint
+# glides to the rest pose before the 2D request fires, and back up after 3D.
+add_executable(displayxr_mode_switch_test mode_switch_test.cpp)
+target_link_libraries(displayxr_mode_switch_test PRIVATE displayxr::common)
+set_target_properties(displayxr_mode_switch_test PROPERTIES
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+add_test(NAME displayxr_mode_switch_test COMMAND displayxr_mode_switch_test)

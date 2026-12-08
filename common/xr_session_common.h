@@ -382,10 +382,12 @@ inline void XrSessionApplyModeTable(XrSessionManager& xr) {
 // ramp for ONE frame. Replaces the hand-rolled "if (cycleRenderingModeRequested)
 // pfnRequestDisplayRenderingModeEXT(...)" consume block: funnels both the cycle
 // (V) and absolute (0-8) requests through xr.modeSwitch, writes the ramped value
-// into state.viewParams.ipdFactor (the rig render value), and issues the runtime
-// request on the single frame the sequencer says to fire. steadyIpd comes from
-// state.viewParams.steadyIpdFactor (the user-tuned target). dt is wall-clock
-// seconds. Safe to call every frame; idle is a no-op beyond writing the steady ipd.
+// into state.viewParams.ipdFactor and the ramped viewpoint into
+// state.viewParams.parallaxFactor (the rig render values), and issues the runtime
+// request on the single frame the sequencer says to fire. The steady values come
+// from state.viewParams.steadyIpdFactor / steadyParallaxFactor (the user-tuned
+// targets, never overwritten here). dt is wall-clock seconds. Safe to call every
+// frame; idle is a no-op beyond writing the steady values (parallax 0 in 2D).
 //
 // Once xr.renderingModeTable is filled the requests resolve by MEANING
 // (dxr::ModeTable::cycleTarget / digitTarget): with two modes V toggles

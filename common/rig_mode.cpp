@@ -52,7 +52,7 @@ RigToggleMode(ViewParams &vp,
 		in.u.display.pose.position = p;
 		in.u.display.virtual_display_height = vp.virtualDisplayHeight / vp.scaleFactor;
 		in.u.display.ipd_factor = vp.steadyIpdFactor; // convert the tuned target
-		in.u.display.parallax_factor = vp.parallaxFactor;
+		in.u.display.parallax_factor = vp.steadyParallaxFactor;
 		in.u.display.perspective_factor = vp.perspectiveFactor;
 
 		dxr_rig_toggle(&in, &info, &out);
@@ -63,6 +63,7 @@ RigToggleMode(ViewParams &vp,
 		vp.cameraM2v = cam.m2v;
 		vp.steadyIpdFactor = cam.ipd_factor; // re-seed the ramp target post-toggle
 		vp.ipdFactor = cam.ipd_factor;       // and the per-frame render value (no ramp in flight)
+		vp.steadyParallaxFactor = cam.parallax_factor;
 		vp.parallaxFactor = cam.parallax_factor;
 		pos[0] = cam.pose.position.x;
 		pos[1] = cam.pose.position.y;
@@ -74,7 +75,7 @@ RigToggleMode(ViewParams &vp,
 		in.u.camera.pose.orientation = q;
 		in.u.camera.pose.position = p;
 		in.u.camera.ipd_factor = vp.steadyIpdFactor; // convert the tuned target
-		in.u.camera.parallax_factor = vp.parallaxFactor;
+		in.u.camera.parallax_factor = vp.steadyParallaxFactor;
 		in.u.camera.inv_convergence_distance = vp.invConvergenceDistance;
 		in.u.camera.half_tan_vfov = kCameraHalfTanVfov / vp.zoomFactor;
 		in.u.camera.m2v = vp.cameraM2v;
@@ -88,6 +89,7 @@ RigToggleMode(ViewParams &vp,
 		vp.perspectiveFactor = disp.perspective_factor;
 		vp.steadyIpdFactor = disp.ipd_factor; // re-seed the ramp target post-toggle
 		vp.ipdFactor = disp.ipd_factor;       // and the per-frame render value (no ramp in flight)
+		vp.steadyParallaxFactor = disp.parallax_factor;
 		vp.parallaxFactor = disp.parallax_factor;
 		pos[0] = disp.pose.position.x;
 		pos[1] = disp.pose.position.y;

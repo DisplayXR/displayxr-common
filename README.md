@@ -315,17 +315,30 @@ the display processor's eye set catches up. So an app that calls `xrRequestDispl
 from a key press **snaps** between full parallax and flat, on Windows, macOS, Linux and Android alike.
 
 **What every app must do: route its mode requests through `dxr::ModeSwitch`.** It ramps the view rig's
-`ipdFactor` (0 = both eyes at the centre = flat, `steady` = the user's full 3D) over 0.18 s (SmoothStep,
-wall-clock driven) and — the part hand-rolled versions get wrong — owns the **order** of ramp and request:
+`ipdFactor` (0 = both eyes at the centre = flat, `steady` = the user's full 3D) **and** its `parallaxFactor`
+(0 = the eye centre at the rest pose, `steady` = the user's head tracking) together, over 0.18 s (SmoothStep,
+wall-clock driven), and — the part hand-rolled versions get wrong — owns the **order** of ramp and request:
 
 | Switch | Sequence | Why |
 |---|---|---|
-| 3D → 2D | ramp disparity to 0 **first**, request the 2D mode on the frame it lands | 2D engages on content that is already flat: no jump at the cut |
-| 2D → 3D | request the 3D mode **first** (its first frame is flat), then ramp disparity up to steady | the lens switches on flat content, depth then grows in |
-| 3D → 3D, 2D → 2D | request now, keep the disparity | nothing to flatten |
-| toggle mashed mid-ramp | retarget from the disparity on screen; an un-fired 3D → 2D that is reversed ramps back up and **never** switches | no half-switched state |
+| 3D → 2D | ramp disparity **and** parallax to 0 **first**, request the 2D mode on the frame they land | 2D engages on content that is already flat and already seen from the rest pose: no jump at the cut |
+| 2D → 3D | request the 3D mode **first** (its first frame is flat, at rest), then ramp both up to steady | the lens switches on flat content, depth and head tracking then grow in |
+| 3D → 3D, 2D → 2D | request now, keep the disparity and parallax | nothing to flatten |
+| toggle mashed mid-ramp | retarget from the values on screen; an un-fired 3D → 2D that is reversed ramps back up and **never** switches | no half-switched state |
 
-It restores the app's **tuned** `ipdFactor`, not 1.0, and it is header-only and dependency-free (no OpenXR,
+**Why parallax, not just disparity (v2.41.0).** At `ipdFactor` 0 the two eyes meet at the *tracked* head
+midpoint. 2D is framed for the nominal viewer: on tracked display hardware the display plug-in reports no
+eyes in a 1-view mode, so the runtime renders 2D from the rest pose. An ipd-only ramp therefore ended with
+the viewpoint jumping by the head's offset from nominal. `parallaxFactor` 0 lerps the eye centre to the rest
+pose — `(0, 0, nominal z)` in canvas space — through the same shared eye-factor math on the display rig, the
+camera rig and the app-side Kooima fallback (`dxr_display3d_apply_eye_factors_n`), so landing there is exactly
+the eye the runtime uses for an untracked 2D frame. While idle in 2D (and on the frames between a fired 2D
+request and its mode-changed event) `f.parallax` is held at 0, so 2D stays at rest on a display that tracks
+in 2D too. One residual: the runtime's untracked eye sits in front of the **display** centre, while
+parallax 0 puts it in front of the **canvas** centre, so a window that is not centred on the display still
+moves by its offset from the display centre at the cut (a full-screen app does not).
+
+It restores the app's **tuned** `ipdFactor` and `parallaxFactor`, not 1.0, and it is header-only and dependency-free (no OpenXR,
 no platform headers), so the same file serves the native apps, the demos, the Android legs (through
 `displayxr::rules`) and the engine ports.
 
@@ -333,7 +346,9 @@ no platform headers), so the same file serves the native apps, the demos, the An
 
 - **Windows** (`XrSessionManager` apps): `XrSessionUpdateModeSwitch(xr, inputState, dt)`. It consumes the
   mode request flags from `input_handler` (Ctrl+Shift+3 / 2 / 1, and 2-8 on an older runtime) (resolved through `xr.renderingModeTable` once it is filled, see
-  above), writes `inputState.viewParams.ipdFactor`, and issues the request.
+  above), writes `inputState.viewParams.ipdFactor` and `parallaxFactor` (the per-frame render values) from
+  `steadyIpdFactor` / `steadyParallaxFactor` (the user's settings, which it never overwrites), and issues the
+  request. Read both render values into the rig the app submits.
 - **Every other leg** (macOS, Linux, Android, engines — they carry their own session code):
 
 ```cpp
@@ -346,8 +361,10 @@ int32_t want = -1;                                 // -1 = no request this frame
 if (vPressed)     want = modeTable.cycleTarget(currentMode);   // 2D<->3D toggle with two modes
 if (digitPressed) want = modeTable.digitTarget(digit);       // 0 = 2D, 1 = 3D; -1 = inert
 if (!canRequest)  want = -1;                       // no session / no PFN yet: the ramp still advances
-dxr::ModeSwitchFrame f = g_modeSwitch.step(dt, want, modeCount, modeViewCounts, currentMode, steadyIpd);
+dxr::ModeSwitchFrame f = g_modeSwitch.step(dt, want, modeCount, modeViewCounts, currentMode,
+                                           steadyIpd, steadyParallax);
 rig.ipdFactor = f.ipd;                             // XrDisplayRigDXR / XrCameraRigDXR, THIS frame
+rig.parallaxFactor = f.parallax;                   // ditto; never write these back into the steady values
 if (f.fire)
     xrRequestDisplayRenderingModeDXR(session, f.mode);
 ```
@@ -356,8 +373,12 @@ The inputs: `modeViewCounts[i]` is `XrDisplayRenderingModeInfoDXR::viewCount` fr
 `xrEnumerateDisplayRenderingModesDXR` (1 = a 2D mode); `currentMode` is the mode the **runtime** reports — the
 enumerate's `isActive`, then every `XrEventDataRenderingModeChangedDXR` — never `f.mode` (a denied or reverted
 request must not desynchronise the app); `steadyIpd` is the user-tuned full-3D value (`ViewParams::steadyIpdFactor`
-— edit *that* from the +/- keys, not `ipdFactor`, which is the ramp's output). An app that computes its own
-Kooima instead of declaring an `XR_DXR_view_rig` scales its eye separation by `f.ipd` before the projection.
+— edit *that* from the +/- keys, not `ipdFactor`, which is the ramp's output); `steadyParallax` is the same for
+parallax (`ViewParams::steadyParallaxFactor`, edited by Ctrl+wheel and the gamepad's left trigger). An app that
+computes its own Kooima instead of declaring an `XR_DXR_view_rig` passes `f.ipd` and `f.parallax` to the eye
+factors (`display3d_apply_eye_factors_n`) before the projection. `step()`'s six-argument form (no
+`steadyParallax`) still compiles; it reports `f.parallax` against a steady value of 1, and a caller that
+ignores it keeps the old ipd-only ramp.
 
 **Mode changes the app did not ask for are not eased.** A runtime-owned 2D/3D key in a `_hosted` / legacy app,
 the workspace shell's mode key, or an agent's mode request reach the app only as `XrEventDataRenderingModeChangedDXR`
@@ -365,7 +386,8 @@ after the fact; the app updates `currentMode` and renders the new mode at steady
 
 **Reference wiring:** the runtime's `cube_handle_*` test apps (Windows: `XrSessionUpdateModeSwitch`; macOS:
 `step()`) and `displayxr-demo-modelviewer`'s Windows / macOS / Linux legs. `tests/common_smoke.cpp` pins the sequencing, the
-interruption, the first-press case and `step()`'s request routing.
+interruption, the first-press case and `step()`'s request routing; `tests/mode_switch_test.cpp` pins the
+parallax ramp (at 0 before the 2D fire, from 0 after the 3D fire, reversal, instant, the 2D hold).
 
 ### Color: honest sRGB by default (`color_policy.h`, ADR-021 / [#1589](https://github.com/DisplayXR/displayxr-runtime/issues/1589))
 

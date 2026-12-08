@@ -96,7 +96,8 @@ GamepadActionsApply(GamepadActions& pad, const GamepadSample& s, double nowSec, 
 
     // Trigger tuning. Right = IPD: edits steadyIpdFactor (the ModeSwitch ramp
     // target) with ipdFactor seeded in lockstep, as the +/- keys do. Left =
-    // parallax: parallaxFactor, as Ctrl+wheel does. Both over [0,1]; the
+    // parallax: steadyParallaxFactor (the ramp target) with parallaxFactor seeded
+    // in lockstep, as Ctrl+wheel does. Both over [0,1]; the
     // camera rig's per-frame IPD ceiling in UpdateCameraMovement still applies.
     bool tuned = false;
     float v = 0.0f;
@@ -107,9 +108,10 @@ GamepadActionsApply(GamepadActions& pad, const GamepadSample& s, double nowSec, 
         state.viewParams.ipdFactor = v;
         tuned = true;
     }
-    if (TuneTrigger(pad.parallaxLatch, s.triggerLeft, nowSec, state.viewParams.parallaxFactor, v)) {
+    if (TuneTrigger(pad.parallaxLatch, s.triggerLeft, nowSec, state.viewParams.steadyParallaxFactor, v)) {
         if (v > 1.0f) v = 1.0f;
         if (v < 0.0f) v = 0.0f;
+        state.viewParams.steadyParallaxFactor = v;
         state.viewParams.parallaxFactor = v;
         tuned = true;
     }

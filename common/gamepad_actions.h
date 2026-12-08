@@ -21,7 +21,7 @@
  *   | y/click                            | toggle_parallax | parallaxEnabled flipped (rising edge)     | P     |
  *   | x/click                            | fullscreen      | fullscreenToggleRequested (rising edge)   | F11   |
  *   | trigger_right/value                | tune_ipd        | viewParams.steadyIpdFactor + ipdFactor    | +/-   |
- *   | trigger_left/value                 | tune_parallax   | viewParams.parallaxFactor                 | Ctrl+wheel |
+ *   | trigger_left/value                 | tune_parallax   | viewParams.steadyParallaxFactor + parallaxFactor | Ctrl+wheel |
  *
  * Sticks get a radial 0.15 deadzone (rescaled, so output is continuous from
  * 0). Triggers are LEVELS over [0,1], not rates: while a trigger is past 0.05
