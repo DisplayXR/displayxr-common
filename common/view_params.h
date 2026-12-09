@@ -40,5 +40,7 @@ struct ViewParams {
     float zoomFactor = 1.0f;            // [0.1, 10] — divides half_tan_vfov
     float cameraM2v = 1.0f;             // meters→world scale (XrCameraRigDXR::metersToVirtual);
                                         // derived by the C-toggle converter so the camera rig
-                                        // reproduces the display rig's eye scaling exactly
+                                        // reproduces the display rig's eye scaling exactly;
+                                        // rescaled by old/new invd on every reconverge so the
+                                        // rig's gain f = m2v*invd*N (depth) stays constant
 };

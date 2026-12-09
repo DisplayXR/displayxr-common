@@ -35,6 +35,7 @@
 #include "mip_chain.h"
 #include "mode_switch.h"
 #include "mode_table.h"
+#include "rig_mode.h"
 #include "view_params.h"
 #include "xr_window_space_hud.h"
 
@@ -1006,6 +1007,54 @@ static void test_mode_switch()
 static void test_rig_math()
 {
     CHECK(dxr_display3d_selftest() == 0, "dxr_display3d_selftest (incl. rig equivalence) reported failures");
+}
+
+// dxr::RigAdjustConvergence (rig_mode.h): reconverging the camera rig keeps its
+// gain f = m2v * invd * N (XR_DXR_view_rig §3) and so its depth; with m2v fixed,
+// f fell as 1/convergence (DisplayXR/displayxr-unity#496).
+static void test_rig_reconverge()
+{
+    const float EPS = 1e-4f;
+    auto near_rel = [&](float a, float b) { return std::fabs(a - b) <= EPS * std::fmax(1.0f, std::fabs(b)); };
+    const float H = 0.194f, N = 0.6f;
+    dxr_rig_display_info info = {H, 16.0f / 9.0f, N};
+
+    ViewParams vp;
+    vp.virtualDisplayHeight = 0.5f;
+    bool cameraMode = false;
+    float pos[3] = {0.0f, 0.0f, 0.0f};
+    const float quat[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    dxr::RigToggleMode(vp, cameraMode, pos, quat, H * 16.0f / 9.0f, H, N, H);
+    CHECK(cameraMode, "toggle should enter camera mode");
+
+    auto gain = [&]() {
+        dxr_camera_rig cam = {};
+        cam.ipd_factor = vp.ipdFactor;
+        cam.m2v = vp.cameraM2v;
+        cam.inv_convergence_distance = vp.invConvergenceDistance;
+        return dxr_rig_comfort_factor(&cam, &info);
+    };
+    const float f0 = gain();
+    const float m0 = vp.cameraM2v, inv0 = vp.invConvergenceDistance;
+
+    dxr::RigAdjustConvergence(vp, 0.25f); // convergence 4x farther
+    CHECK(near_rel(vp.invConvergenceDistance, inv0 * 0.25f), "invd scales by factor");
+    CHECK(near_rel(vp.cameraM2v, m0 * 4.0f), "m2v scales by old/new invd");
+    CHECK(near_rel(gain(), f0), "gain f = ipd*m2v*invd*N is unchanged after reconverging");
+
+    dxr::RigAdjustConvergence(vp, 1.0e-3f); // clamped at 0.1 diopters
+    CHECK(near_rel(vp.invConvergenceDistance, 0.1f), "invd clamps at 0.1");
+    CHECK(near_rel(gain(), f0), "gain is unchanged when the clamp binds");
+
+    dxr::RigAdjustConvergence(vp, 1.0e3f); // clamped at 10 diopters
+    CHECK(near_rel(vp.invConvergenceDistance, 10.0f), "invd clamps at 10");
+    CHECK(near_rel(gain(), f0), "gain is unchanged at the near clamp");
+
+    // Back to the display rig: the converter carries f into the display ipd, so a
+    // reconverged camera rig toggles to the same depth it was toggled in with.
+    dxr::RigToggleMode(vp, cameraMode, pos, quat, H * 16.0f / 9.0f, H, N, H);
+    CHECK(!cameraMode, "toggle should return to display mode");
+    CHECK(near_rel(vp.ipdFactor, f0), "display ipd after the round trip equals the camera gain");
 }
 
 // dxr::ResolveClipPlanes / ChainRearDepthBudget / RearDepthBudgetStateName
@@ -2130,6 +2179,7 @@ int main()
     test_mode_table_changed_event();
     test_size_from_worst_case();
     test_rig_math();
+    test_rig_reconverge();
     test_clip_policy();
     test_content_bounds();
     test_content_mask();

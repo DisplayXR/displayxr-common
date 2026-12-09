@@ -99,6 +99,21 @@ RigToggleMode(ViewParams &vp,
 }
 
 void
+RigAdjustConvergence(ViewParams &vp, float factor)
+{
+	const float oldInvd = vp.invConvergenceDistance;
+	float newInvd = oldInvd * factor;
+	if (newInvd < 0.1f) newInvd = 0.1f;
+	if (newInvd > 10.0f) newInvd = 10.0f;
+	vp.invConvergenceDistance = newInvd;
+	// Hold f = m2v * invd * N: scale m2v, not ipd, so the IPD knob and the
+	// ModeSwitch ramp keep their meaning.
+	if (oldInvd > 0.0f && newInvd > 0.0f) {
+		vp.cameraM2v *= oldInvd / newInvd;
+	}
+}
+
+void
 RigResetToInitial(ViewParams &vp, bool &cameraMode, float pos[3], float &yaw, float &pitch, float initialVHeight)
 {
 	const float vh = (initialVHeight > 0.0f) ? initialVHeight : vp.virtualDisplayHeight;
