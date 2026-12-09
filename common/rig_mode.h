@@ -41,6 +41,16 @@ void RigToggleMode(ViewParams &vp,
                    float nominalZ,
                    float fallbackHeightM);
 
+//! Camera-rig reconverge (Alt+wheel): multiply the convergence diopters
+//! (vp.invConvergenceDistance) by `factor`, clamped to [0.1, 10], and rescale
+//! vp.cameraM2v by old/new so the camera rig's gain
+//! f = metersToVirtual * convergenceDiopters * N (XR_DXR_view_rig §3) is
+//! unchanged. Depth and head-motion parallax therefore stay the same as the
+//! convergence plane moves; with a fixed m2v they fell as 1/convergence
+//! (DisplayXR/displayxr-unity#496). The IPD knob and its comfort ceiling
+//! M = 1/f are untouched. Camera mode only; the caller checks cameraMode.
+void RigAdjustConvergence(ViewParams &vp, float factor);
+
 //! Absolute reset to the initial DISPLAY-centric state: display rig, pose at
 //! origin / identity, the given initial vHeight, every other tunable at its
 //! default (incl. cameraM2v = 1). Dumb and absolute — no conversion, no

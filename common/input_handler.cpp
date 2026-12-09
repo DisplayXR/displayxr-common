@@ -165,9 +165,9 @@ bool UpdateInputState(InputState& state, UINT msg, WPARAM wParam, LPARAM lParam)
             state.viewParams.parallaxFactor = p;
         } else if (alt) {
             if (state.cameraMode) {
-                state.viewParams.invConvergenceDistance *= factor;
-                if (state.viewParams.invConvergenceDistance < 0.1f) state.viewParams.invConvergenceDistance = 0.1f;
-                if (state.viewParams.invConvergenceDistance > 10.0f) state.viewParams.invConvergenceDistance = 10.0f;
+                // Reconverge at constant gain (f = m2v * invd * N), so depth does
+                // not fade as the convergence plane moves away (rig_mode.h).
+                dxr::RigAdjustConvergence(state.viewParams, factor);
             } else {
                 // Cap perspectiveFactor at 1.0 — values above that exaggerate
                 // the Kooima eye separation past the display's natural geometry
