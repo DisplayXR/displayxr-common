@@ -533,7 +533,11 @@ void Chrome::DrawSheet(const ChromeFrame& f, std::vector<Press>& presses) {
                      ImGuiWindowFlags_NoBringToFrontOnFocus);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float rad = t.radiusSheet * dp;
-    dl->AddRectFilled(TL(r), BR(r), Col(t.sheet, 1.0f), bottom ? rad : 14.0f * dp,
+    // A bottom sheet covers the dock, so it is opaque: at the theme's 97 % the dock
+    // shows through its last row.
+    Color sheetBg = t.sheet;
+    if (bottom) sheetBg.a = 1.0f;
+    dl->AddRectFilled(TL(r), BR(r), Col(sheetBg, 1.0f), bottom ? rad : 14.0f * dp,
                       bottom ? ImDrawFlags_RoundCornersTop : ImDrawFlags_RoundCornersAll);
     if (!bottom) dl->AddRect(TL(r), BR(r), Col(t.glassStroke, 1.0f), 14.0f * dp, 0, std::max(1.0f, std::round(dp)));
     dl->PushClipRect(TL(r), BR(r), true);
