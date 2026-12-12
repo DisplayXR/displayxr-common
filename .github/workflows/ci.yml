@@ -71,6 +71,60 @@ jobs:
           cmake --build build-noxr
           ctest --test-dir build-noxr --output-on-failure -R browser
 
+  # displayxr::ui (common/ui/): the viewers' responsive control kit. The pure
+  # layout target (displayxr::ui_layout) and its headless test already build and
+  # run on every leg of `build` above (no Vulkan there, so only the layout part);
+  # this job builds the ImGui + Vulkan part too -- on Linux with the distro's
+  # Vulkan headers, and on the Android NDK -- each time from common/ui alone, as a
+  # source-only host takes it, and dumps the test's layouts as SVGs.
+  ui:
+    name: ui (Vulkan + ImGui; Linux + Android NDK)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build libvulkan-dev
+
+      - name: Build displayxr::ui (Linux, common/ui alone)
+        run: |
+          cmake -S common/ui -B build-ui -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-ui --target displayxr_ui
+          test -f build-ui/libdisplayxr_ui.a
+
+      - name: Build displayxr::ui (Android NDK arm64-v8a, common/ui alone)
+        run: |
+          cmake -S common/ui -B build-ui-android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-ui-android --target displayxr_ui
+          test -f build-ui-android/libdisplayxr_ui.a
+
+      - name: Compile the kit's own sources with -Wall -Wextra -Werror (Android NDK)
+        run: |
+          set -eu
+          cxx="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang++"
+          imgui=build-ui-android/_deps/dxr_ui_imgui-src
+          for f in common/ui/src/*.cpp tests/ui/ui_layout_test.cpp; do
+            "$cxx" -std=c++17 -Wall -Wextra -Werror -Wno-missing-field-initializers \
+              -Icommon/ui/include -Icommon -I"$imgui" -I"$imgui/backends" \
+              -Ibuild-ui-android/dxr_ui_font -fsyntax-only "$f"
+          done
+
+      - name: Test (layout at 360/600/900/1280/1920 dp, short heights, touch, insets)
+        run: |
+          cmake -S . -B build-noxr -G Ninja -DDISPLAYXR_BUILD_MATH_OPENXR=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-noxr --target ui_layout_test
+          mkdir -p ui-layouts
+          DXR_UI_LAYOUT_SVG_DIR=ui-layouts ./build-noxr/tests/ui/ui_layout_test
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-layouts
+          path: ui-layouts/*.svg
+
   # displayxr::linux_window (common/linux/) — desktop Linux only. Builds the
   # helper and its contract test on the oldest supported release (22.04) and
   # the current LTS, then drives REAL windows: X11 under Xvfb, and native

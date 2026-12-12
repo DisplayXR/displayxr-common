@@ -101,6 +101,15 @@ set_target_properties(displayxr_csd PROPERTIES
 add_subdirectory(common/browser)
 
 # ---------------------------------------------------------------------------
+# displayxr::ui_layout + displayxr::ui -- the responsive control kit shared by the
+# DisplayXR viewers (top bar, dock with priority folding into More, sheets, help,
+# the 2D/3D switch, auto-hide), sized in dp. ui_layout is pure C++17 (tested headless);
+# ui adds Dear ImGui + Vulkan and is built when Vulkan headers are found. Outside the
+# OpenXR gate like displayxr::browser. See common/ui/CMakeLists.txt and the README.
+# ---------------------------------------------------------------------------
+add_subdirectory(common/ui)
+
+# ---------------------------------------------------------------------------
 # displayxr::math_xrt — xrt-typed FOV-only wrapper for the DisplayXR runtime
 # (#396 W7). Built only when the consumer provides the xrt core headers.
 # ---------------------------------------------------------------------------
@@ -478,6 +487,7 @@ endif() # DISPLAYXR_BUILD_MATH_OPENXR
 if(DISPLAYXR_COMMON_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests/browser)
+    add_subdirectory(tests/ui)
 endif()
 
 # The selftest harness exercises the OpenXR-typed wrapper (and through it the
