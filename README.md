@@ -14,6 +14,7 @@ It exposes these CMake targets:
 - **`displayxr::common`** — C++17 app scaffolding (depends on `displayxr::math`): logging, Win32 input + window management, gamepad actions on `/user/gamepad`, OpenXR session/swapchain/frame lifecycle, D2D/DirectWrite text + HUD rendering, the D3D11 reference renderer, window-space-layer UI helpers, the thin app-side atlas-capture helper, and the vendored stb image headers. Linked by **C++ apps only** (runtime test apps, standalone demos) — not by engines.
 - **`displayxr::csd`** — client-side window chrome: the ONE header-bar painter for weaving desktop windows (metrics, hit testing, interaction state, and a premultiplied RGBA raster: a translucent dark material with 14 px rounded top corners, tunable through one `Style`). Window-system neutral and OpenXR-free; the X11 / Wayland glue stays with whoever owns the window. See [Client-side window chrome](#client-side-window-chrome-csd_titlebarh).
 - **`displayxr::browser`** — the content browser shared by the viewers (media player, model viewer, splat viewer, a shell file picker): the item type, the content-provider interface, the library that sorts items into sources and folders, the grid layout, touch scrolling with fling, and the thumbnail slot cache. It draws nothing: `GridView` says which tiles are on screen and where, and the host paints them with its own UI. No UI library, no graphics API, no OpenXR; builds for Windows, macOS, Linux and Android. See [Content browser](#content-browser-displayxrbrowser-commonbrowser).
+- **`displayxr::ui`** — the responsive control kit shared by the viewers: theme tokens, size classes in dp, safe-area insets, a top bar and a dock with priority folding into More, sheets (a bottom sheet on touch, a popover on desktop), a help sheet the app fills, the 2D | 3D switch wired to `dxr::ModeSwitch`, tooltips that name the key, and auto-hide in 3D. Apps pass their controls as data and get presses back; the kit draws nothing app-specific. The layout half (`displayxr::ui_layout`) is pure C++17 and tested headless; the drawing half adds Dear ImGui + Vulkan. See [Viewer control kit](#viewer-control-kit-displayxrui-commonui).
 
 ## What It Does
 
@@ -1093,6 +1094,56 @@ defaults. When the browser shows again, `view.Reset()` puts the grid back at
 the top with no press in progress. The contract tests are
 `tests/browser/browser_*_test.cpp`; they need only this target, so they build
 and run with `DISPLAYXR_BUILD_MATH_OPENXR=OFF` too.
+
+## Viewer control kit (`displayxr::ui`, `common/ui/`)
+
+The chrome every DisplayXR viewer draws around its content -- one design, sized in
+density-independent pixels (dp), on Windows, macOS, Linux and Android. Promoted from
+the media player's ImGui HUD (its ImGui layer, icons, text fitting and dark-glass
+style) and extended with the responsive pieces.
+
+**Two targets.**
+
+| target | what | needs |
+|---|---|---|
+| `displayxr::ui_layout` | `theme.h` (colours, sizes, radii, type, breakpoints, timings), `size_class.h`, `scale.h` (`PxPerDp*`, `Insets`), `glyph.h`, `layout.h` (controls as data, `LayoutChrome`, `LayoutMiniDock`, `LayoutSheet`), `auto_hide.h`, `mode_switch_control.h` | C++17 only |
+| `displayxr::ui` | `imgui_layer.h` (the ImGui HUD on Vulkan), `icons.h`, `text.h`, `style.h`, `ui_scale.h`, `chrome.h` (`dxr::ui::Chrome`: draws the layout, returns presses), `log.h` | Dear ImGui v1.91.5 (fetched; target `displayxr_imgui`) + Vulkan headers. Built only when Vulkan is found, or on Android |
+
+**Size classes** (window width in dp): Compact < 600, Medium 600-1023, Expanded >= 1024;
+a window under 480 dp tall is *short* and the top bar and the dock merge into one bottom
+bar. Touch targets are 48 dp; desktop buttons 40 dp (44 in the dock).
+
+**Controls as data.** An app describes each control -- `id`, `icon`, `label`, `keyHint`,
+`priority` (1 never folds), `kind` (button, toggle, menu, the 2D/3D switch, a stepper),
+state -- for the top bar and the dock, plus rows that only live in More. When a row does
+not fit, labels go first (lowest priority first), then the lowest-priority controls fold
+into More; Compact keeps at most four dock controls, Medium six. Each frame
+`Chrome::Build` returns `Press{id, option}`s; `back` and `help` are reserved ids.
+
+**The 2D | 3D switch** never changes the mode itself: `ModeRequestFor(press)` says To2D /
+To3D, and the app raises the request its keys raise (`mode_keys.h`), so the change goes
+through its `dxr::ModeSwitch`. Under a workspace controller the switch shows disabled.
+
+**Auto-hide.** In 3D the chrome fades after 4 s without input and comes back on any
+input; in 2D it never hides. A press while it is hidden only shows it.
+
+**Taking it.**
+
+```cmake
+add_subdirectory(${displayxr_common_SOURCE_DIR}/common/ui
+                 ${CMAKE_BINARY_DIR}/dxr_ui EXCLUDE_FROM_ALL)
+target_link_libraries(your_viewer PRIVATE displayxr::ui)
+```
+
+The host must not compile Dear ImGui itself; it uses the kit's (`imgui.h`,
+`imgui_impl_vulkan.h` are on the public include path). `DXR_UI_IMGUI_SDL3` and
+`DXR_UI_IMGUI_DXRWIN` select the media player's platform pumps.
+
+**Tests.** `tests/ui/ui_layout_test.cpp` lays the chrome out at 360, 600, 900, 1280 and
+1920 dp, at four heights (two of them short), at three densities, for desktop and
+touch, with and without insets, and asserts no overlaps, nothing outside the safe
+area, minimum sizes, every control reachable, and the per-class rules. Set
+`DXR_UI_LAYOUT_SVG_DIR=<dir>` to get each layout as an SVG.
 
 ## Linux app window (`displayxr::linux_window`, `common/linux/`)
 
