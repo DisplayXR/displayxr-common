@@ -50,7 +50,6 @@ struct Theme {
     float buttonTouch = 48.0f;      //!< ... on touch
     float dockButton = 44.0f;       //!< a dock button, desktop
     float dockButtonTouch = 48.0f;  //!< ... on touch
-    float miniButton = 36.0f;       //!< the see-through mini dock
     float iconBox = 24.0f;          //!< the box a glyph is drawn in (its art spans ~60-80 %)
     float barPadding = 6.0f;        //!< inside the top bar and the dock
     float gap = 6.0f;               //!< between neighbouring controls

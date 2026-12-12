@@ -159,14 +159,15 @@ private:
     // (see ImGuiLayer.cpp): for the hidden workspace HWND, both the SDL poll and SDL's own
     // motion events clamp/collapse to a window edge, while the forwarded WM_MOUSEMOVE lParam
     // is the correct content-space position. -1 until the first event arrives.
-    float lastMouseX_ = -1.0f;
-    float lastMouseY_ = -1.0f;
+    // (Read only by the SDL / desktop-Linux backends: [[maybe_unused]] for the others.)
+    [[maybe_unused]] float lastMouseX_ = -1.0f;
+    [[maybe_unused]] float lastMouseY_ = -1.0f;
     // Remap context cached each BeginFrame so ProcessEvent can place the corrected cursor in
     // io.MousePos *before* a button event reaches ImGui — otherwise a click latches at the
     // stale SDL position (the press lands off the widget; it takes a second click once hover
     // has caught up). rectW_ <= 0 means "not yet valid".
-    float remapRectX_ = 0.0f, remapRectY_ = 0.0f, remapRectW_ = 0.0f, remapRectH_ = 0.0f;
-    float remapDivW_ = 0.0f, remapDivH_ = 0.0f;
+    [[maybe_unused]] float remapRectX_ = 0.0f, remapRectY_ = 0.0f, remapRectW_ = 0.0f, remapRectH_ = 0.0f;
+    [[maybe_unused]] float remapDivW_ = 0.0f, remapDivH_ = 0.0f;
 
     // Pointer queue for platforms with no ImGui platform backend. Drained in BeginFrame.
     struct PointerEvent { int action; float x, y; };

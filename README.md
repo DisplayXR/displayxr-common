@@ -1106,7 +1106,7 @@ style) and extended with the responsive pieces.
 
 | target | what | needs |
 |---|---|---|
-| `displayxr::ui_layout` | `theme.h` (colours, sizes, radii, type, breakpoints, timings), `size_class.h`, `scale.h` (`PxPerDp*`, `Insets`), `glyph.h`, `layout.h` (controls as data, `LayoutChrome`, `LayoutMiniDock`, `LayoutSheet`), `auto_hide.h`, `mode_switch_control.h` | C++17 only |
+| `displayxr::ui_layout` | `theme.h` (colours, sizes, radii, type, breakpoints, timings), `size_class.h`, `scale.h` (`PxPerDp*`, `Insets`), `glyph.h`, `layout.h` (controls as data, `LayoutChrome`, `LayoutSheet`), `auto_hide.h`, `mode_switch_control.h` | C++17 only |
 | `displayxr::ui` | `imgui_layer.h` (the ImGui HUD on Vulkan), `icons.h`, `text.h`, `style.h`, `ui_scale.h`, `chrome.h` (`dxr::ui::Chrome`: draws the layout, returns presses), `log.h` | Dear ImGui v1.91.5 (fetched; target `displayxr_imgui`) + Vulkan headers. Built only when Vulkan is found, or on Android |
 
 **Size classes** (window width in dp): Compact < 600, Medium 600-1023, Expanded >= 1024;

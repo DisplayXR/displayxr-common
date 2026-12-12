@@ -90,6 +90,18 @@ bool Chrome::PressedIn(const std::string& key, const Rect& r, bool enabled) {
     return false;
 }
 
+void Chrome::ShowMore(bool show) {
+    if (show) {
+        const Rect anchor = layout_.hasMore ? layout_.more : layout_.hasDockMore ? layout_.dockMore : Rect{};
+        if (anchor.w <= 0.0f) return;  // nothing laid out yet, or no More button
+        sheet_ = Sheet::More;
+        sheetAnchor_ = anchor;
+        sheetScroll_ = 0.0f;
+    } else if (sheet_ == Sheet::More) {
+        sheet_ = Sheet::None;
+    }
+}
+
 void Chrome::ShowHelp(bool show) {
     if (show) {
         sheet_ = Sheet::Help;
@@ -145,16 +157,11 @@ ChromeResult Chrome::Build(const ChromeFrame& f) {
 
     // Layout first: the hover test that holds the chrome up needs the rects.
     const MeasureFn measure = KitMeasure();
-    if (f.seeThrough) {
-        layout_ = ChromeLayout{};
-    } else {
-        layout_ = LayoutChrome(f.spec, measure);
-    }
+    layout_ = LayoutChrome(f.spec, measure);
     bool overChrome = false;
     if (g_ptr.valid && !f.spec.touch) {
         for (const Rect& r : layout_.HitRects())
             if (r.Contains(g_ptr.x, g_ptr.y)) overChrome = true;
-        if (f.seeThrough && mini_.pill.Contains(g_ptr.x, g_ptr.y)) overChrome = true;
     }
     const bool held = sheet_ != Sheet::None || overChrome || !pressKey_.empty();
     const float alpha = autoHide_.Alpha(f.now, f.canAutoHide, held);
@@ -172,8 +179,7 @@ ChromeResult Chrome::Build(const ChromeFrame& f) {
     const std::string hoverBefore = hoverKey_;
     hoverTip_.clear();
     if (alpha > 0.0f) {
-        if (f.seeThrough) DrawMini(f, alpha, presses);
-        else DrawBars(f, alpha, presses);
+        DrawBars(f, alpha, presses);
         res.drew = true;
     }
     if (hoverTip_.empty()) hoverKey_.clear();
@@ -228,13 +234,7 @@ ChromeResult Chrome::Build(const ChromeFrame& f) {
         std::lock_guard<std::mutex> lock(hitMutex_);
         hitRects_.clear();
         hitAll_ = sheet_ != Sheet::None;
-        if (!hiddenNow) {
-            if (f.seeThrough) {
-                if (!mini_.pill.Empty()) hitRects_.push_back(mini_.pill);
-            } else {
-                hitRects_ = layout_.HitRects();
-            }
-        }
+        if (!hiddenNow) hitRects_ = layout_.HitRects();
     }
     return res;
 }
@@ -390,61 +390,6 @@ void Chrome::DrawBars(const ChromeFrame& f, float a, std::vector<Press>& presses
     (void)presses;
 }
 
-void Chrome::DrawMini(const ChromeFrame& f, float a, std::vector<Press>& presses) {
-    const float dp = f.spec.pxPerDp > 0.0f ? f.spec.pxPerDp : 1.0f;
-    const Theme& t = T();
-    ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    const bool interactive = a >= 0.5f;
-    // Expanded while the pointer is on the model or the pill, or for a moment after a tap.
-    const bool near = g_ptr.valid && !f.spec.touch &&
-                      ((!f.seeThroughAnchor.Empty() && f.seeThroughAnchor.Contains(g_ptr.x, g_ptr.y)) ||
-                       mini_.pill.Contains(g_ptr.x, g_ptr.y));
-    const bool expanded = near || f.spec.touch || sheet_ != Sheet::None;
-    mini_ = LayoutMiniDock(f.spec.width, f.spec.height, dp, f.spec.safe, f.seeThroughAnchor, f.mini, expanded,
-                           KitMeasure());
-    if (mini_.pill.Empty()) return;
-    Panel(dl, mini_.pill, Rgb(0x0D0F14, 0.82f), Rgb(0xFFFFFF, 0.14f), 16.0f * dp, a, dp);
-    for (const PlacedControl& p : mini_.items) {
-        const Control& c = f.mini[p.index];
-        const Rect& r = p.rect;
-        const std::string key = "mini:" + c.id;
-        const bool over = interactive && g_ptr.valid && r.Contains(g_ptr.x, g_ptr.y);
-        const float cy = r.y + r.h * 0.5f;
-        ImU32 fg = Col(c.enabled ? t.text : t.disabledText, a);
-        if (c.kind == ControlKind::ModeSwitch) {
-            dl->AddRectFilled(TL(r), BR(r), Col(c.enabled ? t.accent : t.controlHover, a), 11.0f * dp);
-            const std::string txt = c.on ? "3D" : "2D";
-            const float tw = TextWidth(KitText::Small, txt);
-            TextMid(dl, KitText::Small, r.x + (r.w - tw) * 0.5f, cy, Col(c.enabled ? t.onAccent : t.disabledText, a),
-                    txt);
-            if (PressedIn(key, r, c.enabled && interactive)) presses.push_back(Press{c.id, c.on ? 0 : 1});
-        } else {
-            Color fill{0, 0, 0, 0};
-            if (c.kind == ControlKind::Toggle && c.on) fill = t.toggleOn, fg = Col(t.toggleOnText, a);
-            if (p.label) fill = Rgb(0xFFFFFF, 0.10f);
-            if (over) fill = g_ptr.down ? t.controlPressed : t.controlHover;
-            if (fill.a > 0.0f) dl->AddRectFilled(TL(r), BR(r), Col(fill, a), 11.0f * dp);
-            if (p.label) {
-                float x = r.x + 10.0f * dp;
-                if (c.icon != Glyph::None) {
-                    Icon(dl, c.icon, ImVec2(x + 8.0f * dp, cy), dp, fg, 16.0f * dp);
-                    x += 22.0f * dp;
-                }
-                TextMid(dl, KitText::Small, x, cy, fg, c.label);
-            } else {
-                Icon(dl, c.icon, ImVec2(r.x + r.w * 0.5f, cy), dp, fg, 20.0f * dp);
-            }
-            if (PressedIn(key, r, c.enabled && interactive)) presses.push_back(Press{c.id, -1});
-        }
-        if (over) {
-            if (hoverKey_ != key) hoverKey_ = key, hoverSince_ = f.now;
-            hoverRect_ = r;
-            hoverTip_ = TipFor(c);
-            hoverAbove_ = true;
-        }
-    }
-}
-
 void Chrome::DrawTooltip(const ChromeFrame& f) {
     if (f.spec.touch || hoverTip_.empty() || hoverKey_.empty()) return;
     if (f.now - hoverSince_ < T().tooltipDelaySeconds) return;
@@ -480,8 +425,17 @@ void Chrome::DrawSheet(const ChromeFrame& f, std::vector<Press>& presses) {
     const Control* menu = nullptr;
     if (sheet_ == Sheet::More) {
         title = "More";
-        for (int i : layout_.foldedTop) rows.push_back(Row{&f.spec.top[i], {}, -1});
-        for (int i : layout_.foldedDock) rows.push_back(Row{&f.spec.dock[i], {}, -1});
+        // A folded control whose id is also one of More's own rows is listed once, as
+        // the row (it carries the fuller label: "Lighting: sky", not "Lighting").
+        auto inMore = [&f](const std::string& id) {
+            for (const Control& c : f.more)
+                if (c.visible && c.id == id) return true;
+            return false;
+        };
+        for (int i : layout_.foldedTop)
+            if (!inMore(f.spec.top[i].id)) rows.push_back(Row{&f.spec.top[i], {}, -1});
+        for (int i : layout_.foldedDock)
+            if (!inMore(f.spec.dock[i].id)) rows.push_back(Row{&f.spec.dock[i], {}, -1});
         for (const Control& c : f.more)
             if (c.visible) rows.push_back(Row{&c, {}, -1});
     } else if (sheet_ == Sheet::Menu) {
@@ -525,6 +479,15 @@ void Chrome::DrawSheet(const ChromeFrame& f, std::vector<Press>& presses) {
         r.x = std::round(f.spec.safe.left + (f.spec.width - f.spec.safe.left - f.spec.safe.right - w) * 0.5f);
         r.w = w;
         r.y = std::round(f.spec.safe.top + (f.spec.height - f.spec.safe.top - f.spec.safe.bottom - r.h) * 0.5f);
+        // Between the bars, not over them: the sheet scrolls when the gap is shorter.
+        const float gap = 8.0f * dp;
+        const float lo = (layout_.hasTopBar && !layout_.merged) ? layout_.topBar.Bottom() + gap : r.y;
+        const float hi = layout_.hasDock ? layout_.dock.y - gap
+                         : (layout_.merged && layout_.hasTopBar) ? layout_.topBar.y - gap : r.Bottom();
+        if (hi - lo > 120.0f * dp) {
+            if (r.h > hi - lo) r.h = hi - lo;
+            r.y = std::round(std::min(std::max(r.y, lo), hi - r.h));
+        }
     }
     sheetRect_ = r;
     sheetBottom_ = bottom;
