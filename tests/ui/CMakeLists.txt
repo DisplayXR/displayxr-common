@@ -1,7 +1,7 @@
 # displayxr::ui_layout contract tests: the viewer kit's layout laid out headless at the
 # proposal's widths (360, 600, 900, 1280, 1920 dp) and short heights, desktop and
 # touch, with and without insets -- no overlaps, nothing outside the safe area, minimum
-# sizes, every control reachable -- plus size classes, auto-hide, sheets, the mini dock
+# sizes, every control reachable -- plus size classes, auto-hide, sheets
 # and the 2D/3D switch's wiring. No ImGui, no GPU: runs on every runner.
 #
 # DXR_UI_LAYOUT_SVG_DIR=<dir> also writes each layout as an SVG (a picture to compare

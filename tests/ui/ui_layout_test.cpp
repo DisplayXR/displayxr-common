@@ -312,25 +312,6 @@ int main() {
             CHECK(bottom == (touch && w < 600), "sheet kind at %g touch %d", w, touch);
         }
 
-    // ---- The see-through mini dock stays in the window, on the model's corner ----
-    {
-        std::vector<Control> mini;
-        mini.push_back(ModeSwitchControl(true, true, false, nullptr));
-        Control p;
-        p.id = "play", p.icon = Glyph::Pause, mini.push_back(p);
-        Control win;
-        win.id = "window", win.icon = Glyph::Window, win.label = "Window", win.priority = 1, mini.push_back(win);
-        const Rect anchors[] = {{320, 160, 290, 300}, {700, 500, 200, 120}, {}, {-50, -50, 30, 30}};
-        for (const Rect& a : anchors) {
-            for (int ex = 0; ex < 2; ++ex) {
-                const MiniDockLayout m = LayoutMiniDock(880, 560, 1.0f, Insets{}, a, mini, ex != 0);
-                CHECK(m.pill.Inside(Rect{0, 0, 880, 560}), "mini outside the window");
-                CHECK(m.items.size() == (ex ? 3u : 1u), "mini items %zu", m.items.size());
-                for (const PlacedControl& pc : m.items) CHECK(pc.rect.Inside(m.pill), "mini item outside the pill");
-            }
-        }
-    }
-
     // ---- Auto-hide ----
     {
         AutoHide a;

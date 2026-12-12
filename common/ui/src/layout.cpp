@@ -369,51 +369,6 @@ ChromeLayout LayoutChrome(const ChromeSpec& spec, const MeasureFn& m, const Them
     return L;
 }
 
-MiniDockLayout LayoutMiniDock(float width, float height, float dp, const Insets& safe, const Rect& anchor,
-                              const std::vector<Control>& cs, bool expanded, const MeasureFn& m, const Theme& t) {
-    MiniDockLayout L;
-    if (dp <= 0.0f) dp = 1.0f;
-    const float btn = t.miniButton * dp, pad = 4.0f * dp, gap = 4.0f * dp;
-    RowFit row;
-    for (int i = 0; i < (int)cs.size(); ++i) {
-        if (!cs[i].visible) continue;
-        row.items.push_back(i);
-        row.label.push_back(cs[i].icon == Glyph::None || (cs[i].kind == ControlKind::Button && !cs[i].label.empty() &&
-                                                          !cs[i].iconOnly && cs[i].priority <= 1));
-        if (!expanded) break;
-    }
-    // The chip's mode switch is a single segment (the mode in force); width like a label.
-    float w = 2.0f * pad;
-    std::vector<float> widths;
-    for (size_t k = 0; k < row.items.size(); ++k) {
-        const Control& c = cs[row.items[k]];
-        float cw = c.kind == ControlKind::ModeSwitch
-                       ? std::max(btn, 2.0f * 10.0f * dp + Measure(m, "3D", t.textSmall * dp))
-                       : ControlWidth(c, row.label[k] != 0, btn, dp, true, m, t);
-        widths.push_back(cw);
-        w += cw + (k > 0 ? gap : 0.0f);
-    }
-    const float h = btn + 2.0f * pad;
-    const Rect area{safe.left + t.marginCompact * dp, safe.top + t.marginCompact * dp,
-                    width - safe.left - safe.right - 2.0f * t.marginCompact * dp,
-                    height - safe.top - safe.bottom - 2.0f * t.marginCompact * dp};
-    float x = anchor.Empty() ? area.Right() - w : anchor.Right() - std::min(56.0f * dp, anchor.w * 0.3f);
-    float y = anchor.Empty() ? area.Bottom() - h : anchor.Bottom() - h;
-    x = std::max(area.x, std::min(x, area.Right() - w));
-    y = std::max(area.y, std::min(y, area.Bottom() - h));
-    L.pill = Rect{x, y, w, h};
-    float cx = x + pad;
-    for (size_t k = 0; k < row.items.size(); ++k) {
-        if (k > 0) cx += gap;
-        PlacedControl p;
-        p.index = row.items[k];
-        p.rect = Rect{cx, y + pad, widths[k], btn};
-        p.label = row.label[k] != 0;
-        L.items.push_back(p);
-        cx += widths[k];
-    }
-    return L;
-}
 
 Rect LayoutSheet(float width, float height, float dp, const Insets& safe, bool touch, const Rect& anchor,
                  float contentHeight, bool* bottomSheet, const Theme& t) {

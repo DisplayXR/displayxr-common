@@ -150,17 +150,6 @@ struct ChromeLayout {
 ChromeLayout LayoutChrome(const ChromeSpec& spec, const MeasureFn& measure = {},
                           const Theme& theme = DefaultTheme());
 
-//! The see-through mini dock: a small pill on the model's bottom-right corner (the
-//! click-through region's anchor), inside the window. `expanded` false lays out only the
-//! first control (the "3D" chip that stays at rest).
-struct MiniDockLayout {
-    Rect pill;
-    std::vector<PlacedControl> items;  //!< index into the controls passed in
-};
-MiniDockLayout LayoutMiniDock(float width, float height, float pxPerDp, const Insets& safe, const Rect& anchor,
-                              const std::vector<Control>& controls, bool expanded, const MeasureFn& measure = {},
-                              const Theme& theme = DefaultTheme());
-
 //! A sheet: on touch in a Compact or short window, a bottom sheet across the width (up
 //! to 85 % of the height); elsewhere a popover `popoverWidth` dp wide next to `anchor`
 //! (above it when the anchor is in the bottom half, else below), kept inside the safe area.

@@ -52,11 +52,6 @@ struct ChromeFrame {
     bool canAutoHide = false;        //!< the display is in 3D: fade after 4 s idle
     bool visible = true;             //!< false: draw nothing (and take no input) this frame
 
-    //! See-through mode: the bars give way to a mini dock on the model's corner.
-    bool seeThrough = false;
-    Rect seeThroughAnchor;           //!< the model's silhouette bounds, HUD pixels (may be empty)
-    std::vector<Control> mini;       //!< the mini dock's controls; the first is the chip at rest
-
     std::vector<std::string> info;   //!< an info panel's lines (top left); empty: none
     std::string toast;               //!< a transient message chip above the dock; empty: none
     float toastAlpha = 1.0f;
@@ -84,6 +79,9 @@ public:
 
     //! Render thread (or between frames): sheets.
     void ShowHelp(bool show);
+    //! Opens / closes More from its button (a menu key, a capture). Needs a laid-out frame.
+    void ShowMore(bool show);
+    bool MoreOpen() const { return sheet_ == Sheet::More; }
     bool HelpOpen() const { return sheet_ == Sheet::Help; }
     bool SheetOpen() const { return sheet_ != Sheet::None; }
     //! Esc / Back: closes the top sheet. True when it did (the key is consumed).
@@ -97,13 +95,11 @@ private:
     struct Item;  // a drawn, pressable thing this frame
 
     void DrawBars(const ChromeFrame& f, float alpha, std::vector<Press>& presses);
-    void DrawMini(const ChromeFrame& f, float alpha, std::vector<Press>& presses);
     void DrawSheet(const ChromeFrame& f, std::vector<Press>& presses);
     void DrawTooltip(const ChromeFrame& f);
     bool PressedIn(const std::string& key, const Rect& r, bool enabled);
 
     ChromeLayout layout_;
-    MiniDockLayout mini_;
     AutoHide autoHide_;
     std::atomic<double> poke_{-1.0};
     Sheet sheet_ = Sheet::None;

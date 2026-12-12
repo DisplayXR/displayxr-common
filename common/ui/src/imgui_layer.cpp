@@ -575,8 +575,9 @@ void ImGuiLayer::ProcessEvent(const void* sdlEvent) {
 #endif
 }
 
-void ImGuiLayer::BeginFrame(float winPointW, float winPointH,
-                            float rectX, float rectY, float rectW, float rectH) {
+void ImGuiLayer::BeginFrame([[maybe_unused]] float winPointW, [[maybe_unused]] float winPointH,
+                            [[maybe_unused]] float rectX, [[maybe_unused]] float rectY,
+                            [[maybe_unused]] float rectW, [[maybe_unused]] float rectH) {
     ImGui_ImplVulkan_NewFrame();
 #if defined(DXR_UI_IMGUI_SDL)
     ImGui_ImplSDL3_NewFrame();
