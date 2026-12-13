@@ -69,6 +69,9 @@ struct Theme {
     float popoverWidth = 320.0f;    //!< the desktop More / clip popover
     float sheetRow = 56.0f;         //!< a row in a sheet (touch)
     float popoverRow = 40.0f;       //!< ... in a popover (desktop)
+    float railGap = 8.0f;           //!< the rail's clearance below the top bar
+    float chipHeight = 36.0f;       //!< the setting chip: the dock's pill, a size smaller
+    float chipGap = 8.0f;           //!< ... below the top bar (or the top safe edge)
 
     // ---- Text, dp (never below textSmall) ----
     float textSmall = 14.0f;
@@ -80,12 +83,16 @@ struct Theme {
     // ---- Size classes (size_class.h) ----
     float compactBelow = 600.0f;    //!< width dp: Compact under this
     float expandedFrom = 1024.0f;   //!< width dp: Expanded from this
-    float shortBelow = 480.0f;      //!< height dp: top bar + dock merge under this
+    float shortBelow = 480.0f;      //!< height dp: top bar + dock merge under this (portrait / square
+                                    //!< only: a landscape window docks on the right rail instead)
 
     // ---- Behaviour ----
     float autoHideSeconds = 4.0f;   //!< 3D only; never in 2D
     float fadeSeconds = 0.25f;
     float tooltipDelaySeconds = 0.5f;
+    float chipFadeInSeconds = 0.15f;   //!< the setting chip (chip.h)
+    float chipHoldSeconds = 1.2f;
+    float chipFadeOutSeconds = 0.3f;
 };
 
 inline const Theme& DefaultTheme() {

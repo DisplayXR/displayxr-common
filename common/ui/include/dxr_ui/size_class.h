@@ -8,7 +8,10 @@
  * pixels: Compact under 600 dp wide (phone portrait, a small desktop window), Medium
  * 600-1023 dp (phone landscape, tablet portrait, half a screen), Expanded from 1024 dp.
  * Height counts too: under 480 dp tall the top bar and the dock merge into one bar so
- * the model keeps the screen (phone landscape).
+ * the model keeps the screen -- but only when the dock is at the bottom. A landscape
+ * window (wider than tall, which is every short phone-landscape window) puts the dock on
+ * a vertical rail at the right edge instead (layout.h), so the bottom band is free and
+ * nothing needs merging.
  */
 #pragma once
 

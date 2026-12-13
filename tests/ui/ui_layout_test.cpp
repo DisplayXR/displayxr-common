@@ -3,10 +3,12 @@
 //
 // displayxr::ui_layout: the viewer kit's layout rules, headless.
 #include "dxr_ui/auto_hide.h"
+#include "dxr_ui/chip.h"
 #include "dxr_ui/layout.h"
 #include "dxr_ui/mode_switch_control.h"
 #include "dxr_ui/size_class.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -168,9 +170,40 @@ static void CheckLayout(const char* name, const ChromeSpec& s, const ChromeLayou
         CHECK(p.rect.h + 0.01f >= topBtn && p.rect.w + 0.01f >= topBtn, "%s: top control under %g dp", name,
               topBtn / dp);
     for (const PlacedControl& p : L.dockItems) {
-        const float b = L.merged ? dockBtn : dockBtn;
-        CHECK(p.rect.h + 0.01f >= b && p.rect.w + 0.01f >= b * (s.dock[p.index].kind == ControlKind::ModeSwitch ? 1.5f : 1.0f),
-              "%s: %s under %g dp (%gx%g)", name, s.dock[p.index].id.c_str(), b / dp, p.rect.w / dp, p.rect.h / dp);
+        const float b = dockBtn;
+        const bool sw = s.dock[p.index].kind == ControlKind::ModeSwitch;
+        // On the rail the switch stands upright: each segment a full button.
+        const float minW = b * (sw && !L.rail ? 1.5f : 1.0f), minH = sw && L.rail ? 2.0f * b : b;
+        CHECK(p.rect.h + 0.01f >= minH && p.rect.w + 0.01f >= minW, "%s: %s under %g dp (%gx%g)", name,
+              s.dock[p.index].id.c_str(), b / dp, p.rect.w / dp, p.rect.h / dp);
+        if (L.rail) CHECK(!p.label, "%s: rail %s labelled", name, s.dock[p.index].id.c_str());
+    }
+    // The 44 dp floor holds everywhere, desktop included.
+    for (const Named& n : all)
+        if (n.name != "title") CHECK(n.r.h + 0.01f >= 40.0f * dp && n.r.w + 0.01f >= 40.0f * dp, "%s: %s tiny", name, n.name.c_str());
+    for (const PlacedControl& p : L.dockItems) CHECK(p.rect.w + 0.01f >= 44.0f * dp, "%s: dock target under 44 dp", name);
+
+    // Landscape docks on the rail, portrait at the bottom; the rail replaces the merged bar.
+    const bool landscape = L.safeArea.w > L.safeArea.h;
+    CHECK(L.rail == landscape, "%s: rail %d in %s", name, (int)L.rail, landscape ? "landscape" : "portrait");
+    if (L.rail) {
+        const float margin = (L.cls.width == SizeClass::Compact ? 8.0f : 16.0f) * dp;
+        CHECK(std::fabs(L.dock.Right() - (L.safeArea.Right() - margin)) < 0.5f, "%s: rail not on the right edge", name);
+        CHECK(L.dock.h > L.dock.w, "%s: rail not vertical", name);
+        if (L.hasTopBar) CHECK(L.dock.y >= L.topBar.Bottom() - 0.01f, "%s: rail under the top bar", name);
+        for (const PlacedControl& p : L.dockItems)
+            CHECK(p.rect.Inside(L.dock), "%s: %s outside the rail", name, s.dock[p.index].id.c_str());
+        // Centred unless the top bar pushes it down.
+        const float c = L.dock.y + L.dock.h * 0.5f, sc = L.safeArea.y + L.safeArea.h * 0.5f;
+        if (L.dock.y > L.topBar.Bottom() + 8.0f * dp + 0.5f) CHECK(std::fabs(c - sc) < 1.0f, "%s: rail off centre", name);
+    }
+    // The content area: inside the safe area, clear of every bar.
+    {
+        const Rect c = L.ContentArea();
+        CHECK(c.Inside(L.safeArea), "%s: content area outside the safe area", name);
+        if (L.hasTopBar) CHECK(!c.Overlaps(L.topBar), "%s: content area under the top bar", name);
+        if (L.hasDock && !L.merged) CHECK(!c.Overlaps(L.dock), "%s: content area under the dock", name);
+        CHECK(c.w > 0.5f * L.safeArea.w && c.h > 0.4f * L.safeArea.h, "%s: content area tiny (%gx%g)", name, c.w / dp, c.h / dp);
     }
     if (L.hasBack) CHECK(L.back.h + 0.01f >= (L.merged ? dockBtn : topBtn), "%s: back under size", name);
     if (L.hasMore) CHECK(L.more.w + 0.01f >= (L.merged ? dockBtn : topBtn), "%s: More under size", name);
@@ -195,7 +228,10 @@ static void CheckLayout(const char* name, const ChromeSpec& s, const ChromeLayou
     for (int i : L.foldedDock) CHECK(s.dock[i].priority > 1, "%s: priority-1 %s folded", name, s.dock[i].id.c_str());
 
     // Per class.
-    if (L.cls.shortHeight) {
+    if (L.rail) {
+        CHECK(!L.merged, "%s: rail and merged", name);
+        CHECK(L.dockItems.size() <= 6, "%s: rail has %zu controls", name, L.dockItems.size());
+    } else if (L.cls.shortHeight) {
         CHECK(L.merged, "%s: short window not merged", name);
     } else {
         CHECK(!L.merged, "%s: tall window merged", name);
@@ -247,6 +283,15 @@ int main() {
                                       ins ? " insets" : "");
                         CheckLayout(name, s, L);
                         ++layouts;
+                        // ... and portrait twins, so the bottom dock keeps its coverage.
+                        if (h > w || w == 360.0f) {
+                        } else {
+                            const ChromeSpec sp = ViewerSpec(h, w, dp, touch != 0, ins ? Insets{0, 40, 0, 24} : Insets{});
+                            char pname[160];
+                            std::snprintf(pname, sizeof(pname), "%s portrait", name);
+                            CheckLayout(pname, sp, LayoutChrome(sp));
+                            ++layouts;
+                        }
                         if (svgDir && dp == 1.0f && ins == (touch ? 1 : 0)) {
                             char path[512];
                             std::snprintf(path, sizeof(path), "%s/ui_%04.0fx%04.0f%s.svg", svgDir, w, h,
@@ -257,8 +302,10 @@ int main() {
 
     // ---- The mockups' headline cases ----
     {
-        // Expanded desktop 1280x764: every primary control labelled, nothing folded.
-        const ChromeSpec s = ViewerSpec(1280, 764, 1.0f, false);
+        // Expanded desktop 1280x764 with the dock at the bottom (DockPlacement::Bottom, or a
+        // portrait 1280-wide window): every primary control labelled, nothing folded.
+        ChromeSpec s = ViewerSpec(1280, 764, 1.0f, false);
+        s.dockPlacement = DockPlacement::Bottom;
         const ChromeLayout L = LayoutChrome(s);
         CHECK(L.foldedDock.empty() && !L.hasDockMore, "1280: dock folded %zu", L.foldedDock.size());
         int labelled = 0;
@@ -267,8 +314,8 @@ int main() {
         CHECK(L.backLabel && L.hasMore && L.top.size() == 2, "1280: top bar");
     }
     {
-        // Compact desktop 560x390 (the narrow mockup is under 480 tall: merged). At 560x600:
-        // mode, pause, auto-rotate, reset + More; the clip picker and lighting folded.
+        // Compact desktop, portrait 560x600: mode, pause, auto-rotate, reset + More; the
+        // clip picker and lighting folded.
         const ChromeSpec s = ViewerSpec(560, 600, 1.0f, false);
         const ChromeLayout L = LayoutChrome(s);
         std::vector<std::string> ids;
@@ -277,12 +324,64 @@ int main() {
         CHECK(L.hasDockMore, "560: no dock More");
     }
     {
-        // Phone landscape 844x390 touch, cutout insets: one bar with back, title, mode,
-        // pause, the clip menu, auto-rotate, reset, More.
+        // Phone landscape 844x390 touch, cutout insets: the top bar stays at the top and the
+        // dock is the right rail (no merged bar); what does not fit the height folds into
+        // the rail's own More.
         const ChromeSpec s = ViewerSpec(844, 390, 2.75f, true, Insets{48, 0, 48, 0});
         const ChromeLayout L = LayoutChrome(s);
-        CHECK(L.merged && L.hasBack && L.hasMore, "844x390: merged bar");
-        CHECK(L.dockItems.size() >= 4, "844x390: %zu dock controls in the bar", L.dockItems.size());
+        CHECK(!L.merged && L.rail && L.hasBack && L.hasMore, "844x390: top bar + rail");
+        CHECK(L.topBar.y < L.dock.y, "844x390: top bar above the rail");
+        CHECK(L.hasDockMore && !L.foldedDock.empty(), "844x390: the rail folds into More");
+        CHECK(L.dockItems.size() >= 2, "844x390: %zu rail controls", L.dockItems.size());
+        CHECK(s.dock[L.dockItems[0].index].kind == ControlKind::ModeSwitch, "844x390: the switch first");
+    }
+    {
+        // Desktop landscape 1280x720: the rail holds every dock control, centred.
+        const ChromeSpec s = ViewerSpec(1280, 720, 1.0f, false);
+        const ChromeLayout L = LayoutChrome(s);
+        CHECK(L.rail && L.foldedDock.empty() && L.dockItems.size() == 6, "1280x720 rail %zu", L.dockItems.size());
+        const Rect c = L.ContentArea();
+        CHECK(std::fabs(c.Right() - L.dock.x) < 0.01f && std::fabs(c.y - L.topBar.Bottom()) < 0.01f &&
+                  std::fabs(c.Bottom() - 720.0f) < 0.01f,
+              "1280x720 content area");
+        // A sheet from the rail opens to its left.
+        bool bottom = true;
+        const Rect r = LayoutSheet(1280, 720, 1.0f, Insets{}, false, L.dock, 300, &bottom, DefaultTheme(), true);
+        CHECK(!bottom && r.Right() <= L.dock.x - 0.01f, "rail sheet not left of the rail");
+        // ... on touch too (never a bottom sheet).
+        const Rect rt = LayoutSheet(822, 370, 1.0f, Insets{}, true, Rect{750, 150, 48, 48}, 300, &bottom, DefaultTheme(), true);
+        CHECK(!bottom && rt.Right() <= 750.0f && rt.Inside(Rect{0, 0, 822, 370}), "touch rail sheet");
+    }
+    {
+        // Phone portrait 370x822 touch: the bottom dock, full width.
+        const ChromeSpec s = ViewerSpec(370, 822, 2.75f, true, Insets{0, 40, 0, 24});
+        const ChromeLayout L = LayoutChrome(s);
+        CHECK(!L.rail && L.dockFullWidth, "370x822 bottom dock");
+        CHECK(L.ContentArea().Bottom() <= L.dock.y + 0.01f, "370x822 content above the dock");
+    }
+    {
+        // DockPlacement::Bottom keeps the old behaviour (merged bar under 480 tall).
+        ChromeSpec s = ViewerSpec(844, 390, 2.75f, true);
+        s.dockPlacement = DockPlacement::Bottom;
+        const ChromeLayout L = LayoutChrome(s);
+        CHECK(!L.rail && L.merged, "Bottom placement merges");
+    }
+
+    // ---- The setting chip's timing ----
+    {
+        ChipTimer c;
+        CHECK(c.Alpha(0.0, false) == 0.0f, "no chip");
+        c.Show(10.0);
+        CHECK(std::fabs(c.Alpha(10.075, false) - 0.5f) < 0.01f, "fades in over 150 ms");
+        CHECK(c.Alpha(10.5, false) == 1.0f && c.Alpha(11.34, false) == 1.0f, "holds 1.2 s");
+        CHECK(std::fabs(c.Alpha(11.5, false) - 0.5f) < 0.01f, "fades out over 300 ms");
+        CHECK(c.Alpha(11.7, false) == 0.0f, "gone");
+        c.Show(20.0);
+        c.Show(21.0);  // a new change while showing: replaced in place, hold restarts, no fade-in
+        CHECK(c.Alpha(21.0, false) == 1.0f && c.Alpha(22.2, false) == 1.0f && c.Alpha(22.7, false) == 0.0f, "restart");
+        c.Show(30.0);
+        CHECK(c.Alpha(30.0, true) == 1.0f && c.Alpha(31.34, true) == 1.0f && c.Alpha(31.36, true) == 0.0f,
+              "reduced motion: no fades");
     }
 
     // ---- A hidden control is neither placed nor folded ----

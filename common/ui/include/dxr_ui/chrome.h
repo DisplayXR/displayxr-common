@@ -24,6 +24,7 @@
 #pragma once
 
 #include "dxr_ui/auto_hide.h"
+#include "dxr_ui/chip.h"
 #include "dxr_ui/layout.h"
 
 #include <atomic>
@@ -53,8 +54,11 @@ struct ChromeFrame {
     bool visible = true;             //!< false: draw nothing (and take no input) this frame
 
     std::vector<std::string> info;   //!< an info panel's lines (top left); empty: none
-    std::string toast;               //!< a transient message chip above the dock; empty: none
+    //! An app-timed message in the chip's slot (top centre, below the top bar); empty:
+    //! none. The kit-timed way is Chrome::ShowChip(). One slot: the newer of the two shows.
+    std::string toast;
     float toastAlpha = 1.0f;
+    Glyph toastIcon = Glyph::None;
 };
 
 struct ChromeResult {
@@ -77,6 +81,18 @@ public:
     //! Any thread: user input happened (shows the chrome again in 3D).
     void Poke(double now) { poke_.store(now, std::memory_order_relaxed); }
 
+    //! Any thread: the setting chip (chip.h) -- one pill, top centre below the top bar,
+    //! naming a setting's new state ("Lighting · Studio"). Replaces any chip showing and
+    //! restarts its hold. Drawn even while the chrome is auto-hidden, and never brings
+    //! the chrome back; not drawn while the frame is invisible (see-through).
+    void ShowChip(Glyph icon, const std::string& text);
+    void ClearChip();
+    //! Any thread: the platform asks for reduced motion: the chip shows and hides
+    //! without fading.
+    void SetReducedMotion(bool reduced) { reducedMotion_.store(reduced, std::memory_order_relaxed); }
+    //! The chip's rect last frame (empty when none) -- for tests and captures.
+    Rect ChipRect() const { return chipRect_; }
+
     //! Render thread (or between frames): sheets.
     void ShowHelp(bool show);
     //! Opens / closes More from its button (a menu key, a capture). Needs a laid-out frame.
@@ -97,6 +113,7 @@ private:
     void DrawBars(const ChromeFrame& f, float alpha, std::vector<Press>& presses);
     void DrawSheet(const ChromeFrame& f, std::vector<Press>& presses);
     void DrawTooltip(const ChromeFrame& f);
+    void DrawChip(const ChromeFrame& f, bool& drew);
     bool PressedIn(const std::string& key, const Rect& r, bool enabled);
 
     ChromeLayout layout_;
@@ -107,15 +124,31 @@ private:
     Rect sheetAnchor_;
     Rect sheetRect_;
     bool sheetBottom_ = false;
+    bool sheetFromRail_ = false;  // the open More / menu came from the rail: it opens to its left
     float sheetScroll_ = 0.0f;
     std::string pressKey_;        // the control a press started on ("" none)
     std::string hoverKey_;        // the control the pointer rests on
     double hoverSince_ = 0.0;
     Rect hoverRect_;
     std::string hoverTip_;
-    bool hoverAbove_ = true;
+    int hoverSide_ = 0;           // the tooltip: 0 above, 1 below, 2 left (the rail)
     bool pointerWasDown_ = false;
     float alpha_ = 1.0f;
+
+    // The setting chip.
+    std::mutex chipMutex_;
+    bool chipPending_ = false;
+    bool chipClear_ = false;
+    Glyph chipPendingIcon_ = Glyph::None;
+    std::string chipPendingText_;
+    Glyph chipIcon_ = Glyph::None;
+    std::string chipText_;
+    ChipTimer chip_;
+    double chipSince_ = -1.0;
+    std::string lastToast_;
+    double toastSince_ = -1.0;
+    std::atomic<bool> reducedMotion_{false};
+    Rect chipRect_;
 
     mutable std::mutex hitMutex_;
     std::vector<Rect> hitRects_;
