@@ -17,7 +17,19 @@
  *    first), then whole controls move into "More" (lowest priority first; priority 1
  *    never folds). Compact keeps at most 4 dock controls, Medium 6.
  *  - Three size classes (size_class.h); under 480 dp tall the top bar and the dock
- *    merge into one bottom bar.
+ *    merge into one bottom bar -- in portrait / square windows only (below).
+ *  - THE RAIL. On a 3D display the chrome sits on the screen plane, and a bottom dock
+ *    covers the lower part of most models -- bases, feet, anything standing in front of
+ *    the glass: flat UI drawn over content that is in front of it. So in a landscape
+ *    window (wider than tall) the dock is a vertical rail on the RIGHT edge, vertically
+ *    centred (kept below the top bar), icon-only (the key-naming tooltip opens to its
+ *    left), folding into its own More at the bottom when it runs out of height. A
+ *    portrait window keeps the bottom dock. The rail replaces the merged bar: a short
+ *    landscape window keeps an ordinary top bar plus the rail (the bottom band is free,
+ *    so merging buys nothing). ChromeSpec::dockPlacement overrides the choice.
+ *  - ContentArea(): the part of the safe area the chrome leaves to the content (under
+ *    the top bar, above the dock / left of the rail), for an app that frames its
+ *    subject clear of the chrome.
  *  - Everything stays inside the safe area (spec.safe).
  *
  * The kit draws nothing app-specific: the app owns what each id means.
@@ -91,6 +103,10 @@ struct Press {
 using MeasureFn = std::function<float(const std::string& text, float fontPx)>;
 float ApproxTextWidth(const std::string& text, float fontPx);
 
+//! Where the dock goes. Auto: a right-edge rail in a landscape window, the bottom dock
+//! in a portrait / square one.
+enum class DockPlacement { Auto, Bottom, Rail };
+
 struct ChromeSpec {
     float width = 0.0f, height = 0.0f;  //!< the HUD (= the window), pixels
     float pxPerDp = 1.0f;
@@ -106,6 +122,7 @@ struct ChromeSpec {
     //! The app has rows that only ever live in More (see-through, info, ...): the top
     //! bar shows "More" even when nothing folded.
     bool moreHasItems = true;
+    DockPlacement dockPlacement = DockPlacement::Auto;
 };
 
 struct PlacedControl {
@@ -132,12 +149,13 @@ struct ChromeLayout {
     Rect more;           //!< the top bar's (or merged bar's) More
 
     bool hasDock = false;
+    bool rail = false;           //!< the dock is a vertical rail at the right edge (landscape)
     bool dockFullWidth = false;  //!< Compact: a full-width bar, controls spread out
-    Rect dock;
+    Rect dock;                   //!< rail: the rail
     std::vector<PlacedControl> dockItems;  //!< merged: these sit in the one bar
-    std::vector<Rect> separators;
+    std::vector<Rect> separators;  //!< rail: horizontal dividers
     bool hasDockMore = false;
-    Rect dockMore;       //!< the dock's own More (Compact / Medium when controls folded)
+    Rect dockMore;       //!< the dock's own More (Compact / Medium when controls folded; the rail's foot)
 
     std::vector<int> foldedTop;   //!< spec.top indices now in the More sheet, in order
     std::vector<int> foldedDock;  //!< spec.dock indices now in the More sheet, in order
@@ -145,6 +163,11 @@ struct ChromeLayout {
     //! Every rect that takes the pointer (bars, dock). Under a transparent window these
     //! must stay clickable.
     std::vector<Rect> HitRects() const;
+
+    //! The safe area minus the chrome: below the top bar, above the bottom dock (or the
+    //! merged bar), left of the rail. Bands, not boxes: a centred dock pill reserves its
+    //! whole band. Where an app should keep its subject so no chrome sits over it.
+    Rect ContentArea() const;
 };
 
 ChromeLayout LayoutChrome(const ChromeSpec& spec, const MeasureFn& measure = {},
@@ -153,9 +176,15 @@ ChromeLayout LayoutChrome(const ChromeSpec& spec, const MeasureFn& measure = {},
 //! A sheet: on touch in a Compact or short window, a bottom sheet across the width (up
 //! to 85 % of the height); elsewhere a popover `popoverWidth` dp wide next to `anchor`
 //! (above it when the anchor is in the bottom half, else below), kept inside the safe area.
+//! `leftOfAnchor` (the rail's More and menus): always a popover, opening to the LEFT of
+//! the anchor and vertically centred on it, touch or not.
 //! `contentHeight` in pixels; the result may be shorter (the sheet then scrolls).
 Rect LayoutSheet(float width, float height, float pxPerDp, const Insets& safe, bool touch, const Rect& anchor,
-                 float contentHeight, bool* bottomSheet = nullptr, const Theme& theme = DefaultTheme());
+                 float contentHeight, bool* bottomSheet = nullptr, const Theme& theme = DefaultTheme(),
+                 bool leftOfAnchor = false);
+
+//! The rail's 2D | 3D switch is stacked (2D over 3D), each segment a full button.
+float RailModeSwitchHeight(float buttonPx, float pxPerDp);
 
 //! Widths, in pixels, the layout uses (exposed for the drawing side and the tests).
 float ControlButtonDp(bool touch, bool dock, const Theme& theme = DefaultTheme());

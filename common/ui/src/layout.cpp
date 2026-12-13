@@ -137,7 +137,27 @@ RowFit StartRow(const std::vector<Control>& cs, SizeClass cls) {
     return r;
 }
 
+// The rail's column: each control is one button tall (the 2D | 3D switch two), with
+// gaps and horizontal dividers. No padding.
+float ItemHeight(const Control& c, float btn, float dp) {
+    return c.kind == ControlKind::ModeSwitch ? RailModeSwitchHeight(btn, dp) : btn;
+}
+float ColumnLength(const std::vector<Control>& cs, const RowFit& r, float btn, float dp, const Theme& t) {
+    float h = 0.0f;
+    for (size_t k = 0; k < r.items.size(); ++k) {
+        const Control& c = cs[r.items[k]];
+        if (k > 0) {
+            h += t.gap * dp;
+            if (c.separatorBefore) h += (1.0f + 2.0f * t.separatorInset) * dp;
+        }
+        h += ItemHeight(c, btn, dp);
+    }
+    return h;
+}
+
 }  // namespace
+
+float RailModeSwitchHeight(float btn, float dp) { return 2.0f * btn + 6.0f * dp; }
 
 float ApproxTextWidth(const std::string& text, float fontPx) {
     // Inter SemiBold averages ~0.56 em per character over UI words; count UTF-8 lead
@@ -189,6 +209,17 @@ std::vector<Rect> ChromeLayout::HitRects() const {
     return r;
 }
 
+Rect ChromeLayout::ContentArea() const {
+    float top = safeArea.y, bottom = safeArea.Bottom(), right = safeArea.Right();
+    if (hasTopBar && !merged) top = std::max(top, topBar.Bottom());
+    if (hasTopBar && merged) bottom = std::min(bottom, topBar.y);
+    if (hasDock && !merged) {
+        if (rail) right = std::min(right, dock.x);
+        else bottom = std::min(bottom, dock.y);
+    }
+    return Rect{safeArea.x, top, std::max(0.0f, right - safeArea.x), std::max(0.0f, bottom - top)};
+}
+
 ChromeLayout LayoutChrome(const ChromeSpec& spec, const MeasureFn& m, const Theme& t) {
     ChromeLayout L;
     const float dp = spec.pxPerDp > 0.0f ? spec.pxPerDp : 1.0f;
@@ -206,7 +237,12 @@ ChromeLayout LayoutChrome(const ChromeSpec& spec, const MeasureFn& m, const Them
     const float dockBtn = ControlButtonDp(spec.touch, true, t) * dp;
     const float labelPx = t.textLabel * dp;
 
-    L.merged = L.cls.shortHeight && spec.showTopBar && spec.showDock;
+    // The rail: landscape (wider than tall) puts the dock on the right edge, so it never
+    // covers the bottom of a model standing in front of the glass. It also replaces the
+    // merged bar -- with the bottom band free, a short landscape window needs no merging.
+    L.rail = spec.showDock && (spec.dockPlacement == DockPlacement::Rail ||
+                               (spec.dockPlacement == DockPlacement::Auto && L.safeArea.w > L.safeArea.h));
+    L.merged = L.cls.shortHeight && spec.showTopBar && spec.showDock && !L.rail;
 
     // ---------------- The top bar (or, merged, the one bottom bar) ----------------
     if (spec.showTopBar) {
@@ -337,8 +373,80 @@ ChromeLayout LayoutChrome(const ChromeSpec& spec, const MeasureFn& m, const Them
         }
     }
 
+    // ---------------- The rail (landscape) ----------------
+    if (spec.showDock && L.rail) {
+        RowFit col = StartRow(spec.dock, cls);
+        // Icon-first: nothing is labelled, and a control with no icon (it is only text)
+        // cannot sit on a rail -- it lives in More.
+        for (size_t k = 0; k < col.items.size();) {
+            const Control& c = spec.dock[col.items[k]];
+            col.label[k] = 0;
+            if (c.icon == Glyph::None && c.kind != ControlKind::ModeSwitch && Folds(c)) {
+                col.folded.push_back(col.items[k]);
+                col.items.erase(col.items.begin() + k);
+                col.label.erase(col.label.begin() + k);
+            } else {
+                ++k;
+            }
+        }
+        if (!col.items.empty() || !col.folded.empty()) {
+            const float railW = dockBtn + 2.0f * pad;
+            const float top = (L.hasTopBar ? L.topBar.Bottom() + t.railGap * dp : L.safeArea.y + margin);
+            const float bottom = L.safeArea.Bottom() - margin;
+            const float avail = bottom - top;
+            const float moreH = dockBtn + t.gap * dp;
+            // Fold by priority until the column fits its height (and at most 6 controls,
+            // the Medium dock's cap): lowest priority first, priority 1 never.
+            for (int guard = 0; guard < 64; ++guard) {
+                const float len = ColumnLength(spec.dock, col, dockBtn, dp, t) + 2.0f * pad +
+                                  (col.folded.empty() ? 0.0f : moreH);
+                if (len <= avail + 0.01f && col.items.size() <= 6u) break;
+                const int k = PickLowest(col.items, spec.dock, cls, [&](int, const Control& c) { return Folds(c); });
+                if (k < 0) break;  // only what never folds is left: it overflows rather than vanish
+                col.folded.push_back(col.items[k]);
+                col.items.erase(col.items.begin() + k);
+                col.label.erase(col.label.begin() + k);
+            }
+            const float content = ColumnLength(spec.dock, col, dockBtn, dp, t) +
+                                  (col.folded.empty() ? 0.0f : (col.items.empty() ? dockBtn : moreH));
+            const float h = content + 2.0f * pad;
+            // Vertically centred on the safe area, but never up under the top bar.
+            float y = std::round(L.safeArea.y + (L.safeArea.h - h) * 0.5f);
+            y = std::max(top, std::min(y, bottom - h));
+            const float x = L.safeArea.Right() - margin - railW;
+            L.hasDock = true;
+            L.dock = Rect{x, y, railW, h};
+            const float cx = x + railW * 0.5f;
+            float yy = y + pad;
+            for (size_t k = 0; k < col.items.size(); ++k) {
+                const Control& c = spec.dock[col.items[k]];
+                if (k > 0) {
+                    yy += t.gap * dp;
+                    if (c.separatorBefore) {
+                        yy += t.separatorInset * dp;
+                        const float sw = dockBtn * 0.64f;
+                        L.separators.push_back(Rect{cx - sw * 0.5f, yy, sw, 1.0f * dp});
+                        yy += (1.0f + t.separatorInset) * dp;
+                    }
+                }
+                const float ih = ItemHeight(c, dockBtn, dp);
+                PlacedControl p;
+                p.index = col.items[k];
+                p.rect = Rect{x + pad, yy, dockBtn, ih};
+                p.label = false;
+                L.dockItems.push_back(p);
+                yy += ih;
+            }
+            if (!col.folded.empty()) {
+                L.hasDockMore = true;
+                L.dockMore = Rect{x + pad, L.dock.Bottom() - pad - dockBtn, dockBtn, dockBtn};
+            }
+            L.foldedDock = col.folded;
+        }
+    }
+
     // ---------------- The dock ----------------
-    if (spec.showDock && !L.merged) {
+    if (spec.showDock && !L.merged && !L.rail) {
         RowFit row = StartRow(spec.dock, cls);
         if (!row.items.empty()) {
             const size_t cap = compact ? 4u : cls == SizeClass::Medium ? 6u : 64u;
@@ -371,10 +479,22 @@ ChromeLayout LayoutChrome(const ChromeSpec& spec, const MeasureFn& m, const Them
 
 
 Rect LayoutSheet(float width, float height, float dp, const Insets& safe, bool touch, const Rect& anchor,
-                 float contentHeight, bool* bottomSheet, const Theme& t) {
+                 float contentHeight, bool* bottomSheet, const Theme& t, bool leftOfAnchor) {
     if (dp <= 0.0f) dp = 1.0f;
     const Rect area{safe.left, safe.top, width - safe.left - safe.right, height - safe.top - safe.bottom};
     const WindowClass cls = Classify(area.w / dp, area.h / dp, t);
+    if (leftOfAnchor && !anchor.Empty()) {
+        // From the rail: a popover to its left, centred on the button that opened it.
+        if (bottomSheet) *bottomSheet = false;
+        const float margin = t.marginCompact * dp;
+        const float w = std::min(t.popoverWidth * dp, std::max(0.0f, anchor.x - margin - area.x - margin));
+        const float h = std::min(contentHeight, area.h - 2.0f * margin);
+        float x = anchor.x - margin - w;
+        x = std::max(area.x + margin, x);
+        float y = anchor.y + anchor.h * 0.5f - h * 0.5f;
+        y = std::max(area.y + margin, std::min(y, area.Bottom() - margin - h));
+        return Rect{std::round(x), std::round(y), w, h};
+    }
     const bool bottom = touch && (cls.width == SizeClass::Compact || cls.shortHeight);
     if (bottomSheet) *bottomSheet = bottom;
     if (bottom) {

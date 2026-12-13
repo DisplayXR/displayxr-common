@@ -1110,8 +1110,19 @@ style) and extended with the responsive pieces.
 | `displayxr::ui` | `imgui_layer.h` (the ImGui HUD on Vulkan), `icons.h`, `text.h`, `style.h`, `ui_scale.h`, `chrome.h` (`dxr::ui::Chrome`: draws the layout, returns presses), `log.h` | Dear ImGui v1.91.5 (fetched; target `displayxr_imgui`) + Vulkan headers. Built only when Vulkan is found, or on Android |
 
 **Size classes** (window width in dp): Compact < 600, Medium 600-1023, Expanded >= 1024;
-a window under 480 dp tall is *short* and the top bar and the dock merge into one bottom
-bar. Touch targets are 48 dp; desktop buttons 40 dp (44 in the dock).
+a window under 480 dp tall is *short*. Touch targets are 48 dp; desktop buttons 40 dp
+(44 in the dock).
+
+**The dock follows the orientation.** In portrait (and square) it is the bottom bar; a
+short portrait window merges the top bar and the dock into one bottom bar. In landscape
+(width > height) it is a vertical **rail** on the right edge, vertically centred,
+icon-only (labels become tooltips, drawn to its left), with the same priority folding
+into a More at its foot and the same auto-hide; sheets and menus opened from it open to
+its left. A short landscape window keeps an ordinary top bar plus the rail -- there is
+no merged bar there, since the bottom band is free and the controls get their own
+column. `ChromeSpec::dockPlacement` forces `Bottom` or `Rail`. `ChromeLayout::ContentArea()`
+is the rect the bars leave (under the top bar, left of the rail / above the dock):
+viewers frame their content in it.
 
 **Controls as data.** An app describes each control -- `id`, `icon`, `label`, `keyHint`,
 `priority` (1 never folds), `kind` (button, toggle, menu, the 2D/3D switch, a stepper),
@@ -1126,6 +1137,15 @@ through its `dxr::ModeSwitch`. Under a workspace controller the switch shows dis
 
 **Auto-hide.** In 3D the chrome fades after 4 s without input and comes back on any
 input; in 2D it never hides. A press while it is hidden only shows it.
+
+**The setting chip.** `Chrome::ShowChip(icon, text)` (any thread) names a setting that just
+changed ("Lighting · Studio", "3D on"): one pill at the top centre, just under the top
+bar, fading in 150 ms, holding 1.2 s and fading out 300 ms (`chip.h`, timings in
+`theme.h`). A new chip replaces the text in place and restarts the hold. It takes no
+input and no focus, draws even while the rest of the chrome is auto-hidden (without
+bringing it back), and with `SetReducedMotion(true)` shows and hides without fading.
+`ChromeFrame::toast` shares the same slot. A viewer should not poke the chrome on a
+keyboard shortcut: the chip is the feedback.
 
 **Taking it.**
 
