@@ -23,9 +23,12 @@
  *   |----------------------|---------------------------------------------------|
  *   | pivot x, z           | area-weighted median                              |
  *   | pivot y              | bounding-box centre (unchanged)                   |
- *   | zero-disparity depth | area-weighted 75th percentile of z (+z toward the |
+ *   | zero-disparity depth | per orientation: a third of the 5th..95th         |
+ *   |                      | percentile depth range in front of the glass, two |
+ *   |                      | thirds behind — RobustScreenPlaneShiftForView()   |
+ *   | ... fixed at load    | area-weighted 75th percentile of z (+z toward the |
  *   |                      | viewer), so ~25% of the surface is in front of    |
- *   |                      | the glass                                         |
+ *   |                      | the glass at the rest pose only                   |
  *   | fit extent           | per-axis area-weighted 1st..99th percentile, but  |
  *   |                      | never so small that the FULL box, measured about  |
  *   |                      | the pivot, exceeds kRobustFrameCapFill (90%) of   |
@@ -41,6 +44,23 @@
  * picture as soon as it turns. In a model transform:
  *
  *     S = T(0, 0, scale * shift) * Scale(scale) * R^-1 * T(-pivot)
+ *
+ * THE SCREEN PLANE FOLLOWS THE TURN. The rest-pose slide is right only at the
+ * rest pose: a lopsided subject (a body with a long tail) turned side-on or
+ * around has a different depth range about the same pivot, and a per-axis box
+ * cannot describe a tail at an oblique angle. So whenever the orientation
+ * changes, RobustScreenPlaneShiftForView() measures the depth range of the
+ * surface samples along the view axis and places the glass a third of it
+ * behind the front. The exact rule, for a port:
+ *
+ *   - Points: the FIRST kRobustDepthPoints (2048) samples in draw order (the
+ *     sampling below, same seed), RobustFrameSampler::samplePoints().
+ *   - d = the unit view axis toward the viewer, in model space. For an
+ *     orientation quaternion q (the R of the transform above):
+ *     d = (2(xz + wy), 2(yz - wx), 1 - 2(xx + yy)).
+ *   - z_i = dot(p_i - pivot, d); lo, hi = the 5th and 95th percentile of z
+ *     (nearest rank, as below).
+ *   - glass = hi - (hi - lo) / 3;  shift = -glass.
  *
  * This is the shared rule of the native model viewer
  * (displayxr-demo-modelviewer#192) and the web SDK's addModel
@@ -84,6 +104,14 @@ namespace dxr {
 
 //! Number of area-weighted surface samples.
 inline constexpr int kRobustFrameSamples = 65536;
+
+//! Number of samples, the first in draw order, that the per-orientation screen
+//! plane is measured on (RobustScreenPlaneShiftForView).
+inline constexpr size_t kRobustDepthPoints = 2048;
+
+//! The share of the depth range in front of the glass: a third in front, two
+//! thirds behind.
+inline constexpr float kRobustDepthFront = 1.0f / 3.0f;
 
 //! Fixed RNG seed: a model always frames the same.
 inline constexpr uint64_t kRobustFrameSeed = 0x9E3779B97F4A7C15ull;
@@ -198,21 +226,11 @@ public:
 			a.reserve((size_t)samples);
 		}
 		uint64_t s = seed;
-		auto rnd = [&]() {
-			s = s * 6364136223846793005ull + 1442695040888963407ull;
-			return (double)(s >> 11) * (1.0 / 9007199254740992.0);
-		};
 		for (int k = 0; k < samples; ++k) {
-			const double r = rnd() * total_;
-			const size_t ti = (size_t)(std::lower_bound(cum_.begin(), cum_.end(), r) - cum_.begin());
-			const Tri &t = tris_[(std::min)(ti, tris_.size() - 1)];
-			float u = (float)rnd(), v = (float)rnd();
-			if (u + v > 1.0f) {
-				u = 1.0f - u;
-				v = 1.0f - v;
-			}
+			float p[3];
+			draw(s, p);
 			for (int i = 0; i < 3; ++i) {
-				axis[i].push_back(t.a[i] + u * (t.b[i] - t.a[i]) + v * (t.c[i] - t.a[i]));
+				axis[i].push_back(p[i]);
 			}
 		}
 		for (int i = 0; i < 3; ++i) {
@@ -237,11 +255,49 @@ public:
 		return true;
 	}
 
+	//! The first `count` surface samples in DRAW ORDER, packed x, y, z: the
+	//! same points compute() draws first with the same seed. The default is
+	//! the point set of RobustScreenPlaneShiftForView(). Empty when no
+	//! triangle with positive area was added.
+	std::vector<float> samplePoints(size_t count = kRobustDepthPoints, uint64_t seed = kRobustFrameSeed) const
+	{
+		std::vector<float> pts;
+		if (tris_.empty() || !(total_ > 0.0)) {
+			return pts;
+		}
+		pts.resize(count * 3);
+		uint64_t s = seed;
+		for (size_t k = 0; k < count; ++k) {
+			draw(s, &pts[k * 3]);
+		}
+		return pts;
+	}
+
 private:
 	struct Tri
 	{
 		float a[3], b[3], c[3];
 	};
+
+	//! One surface sample: three draws from the RNG state `s`.
+	void draw(uint64_t &s, float out[3]) const
+	{
+		auto rnd = [&]() {
+			s = s * 6364136223846793005ull + 1442695040888963407ull;
+			return (double)(s >> 11) * (1.0 / 9007199254740992.0);
+		};
+		const double r = rnd() * total_;
+		const size_t ti = (size_t)(std::lower_bound(cum_.begin(), cum_.end(), r) - cum_.begin());
+		const Tri &t = tris_[(std::min)(ti, tris_.size() - 1)];
+		float u = (float)rnd(), v = (float)rnd();
+		if (u + v > 1.0f) {
+			u = 1.0f - u;
+			v = 1.0f - v;
+		}
+		for (int i = 0; i < 3; ++i) {
+			out[i] = t.a[i] + u * (t.b[i] - t.a[i]) + v * (t.c[i] - t.a[i]);
+		}
+	}
 
 	void addTriangle(const Tri &t)
 	{
@@ -335,10 +391,54 @@ RobustFitExtent(const RobustFrame &frame,
 //! Multiply by the model's display scale (fit x zoom) and translate along the
 //! view axis in display space, AFTER the rotation about the pivot. Zero for an
 //! invalid frame, so a box fallback puts the pivot on the glass as before.
+//! Right at the rest pose only; a subject that turns uses
+//! RobustScreenPlaneShiftForView().
 inline float
 RobustScreenPlaneShift(const RobustFrame &frame)
 {
 	return frame.valid ? frame.pivot[2] - frame.zdpDepth : 0.0f;
+}
+
+//! The screen-plane slide for the CURRENT orientation, in model units (same
+//! sign and use as RobustScreenPlaneShift): `frontFraction` of the subject's
+//! depth range along the view axis ends up in front of the glass, the rest
+//! behind. The range is the qLo..qHi percentile of the points' depth, so a few
+//! stray points do not set it.
+//!
+//!   pts       n points, packed x, y, z (RobustFrameSampler::samplePoints);
+//!             only the first kRobustDepthPoints are read
+//!   pivot     the point the subject turns about, in the points' space
+//!   viewAxis  unit vector toward the viewer, in the points' space
+//!
+//! No allocation. Cheap, but not free: call it when the orientation changes
+//! and keep the result. 0 without points.
+inline float
+RobustScreenPlaneShiftForView(const float *pts,
+                              size_t n,
+                              const float pivot[3],
+                              const float viewAxis[3],
+                              float frontFraction = kRobustDepthFront,
+                              float qLo = 0.05f,
+                              float qHi = 0.95f)
+{
+	if (pts == nullptr || n == 0) {
+		return 0.0f;
+	}
+	n = (std::min)(n, kRobustDepthPoints);
+	float z[kRobustDepthPoints];
+	for (size_t i = 0; i < n; ++i) {
+		const float *p = pts + i * 3;
+		z[i] = (p[0] - pivot[0]) * viewAxis[0] + (p[1] - pivot[1]) * viewAxis[1] +
+		       (p[2] - pivot[2]) * viewAxis[2];
+	}
+	auto rank = [n](float q) { return (std::min)(n - 1, (size_t)(q * (float)(n - 1) + 0.5f)); };
+	auto kth = [&z, n](size_t k) {
+		std::nth_element(z, z + k, z + n);
+		return z[k];
+	};
+	const float lo = kth(rank(qLo));
+	const float hi = kth(rank(qHi));
+	return -(hi - frontFraction * (hi - lo));
 }
 
 } // namespace dxr
