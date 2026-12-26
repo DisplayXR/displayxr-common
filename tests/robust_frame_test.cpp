@@ -311,6 +311,58 @@ test_screen_plane_for_view()
 	CHECK(dxr::RobustFrameSampler{}.samplePoints().empty());
 }
 
+// Parity with the web SDK (displayxr-web test/model-frame.test.mjs): its mesh,
+// a bumpy 16x16 grid, a thin tail to z = -3 and one zero-area triangle, and the
+// screen-plane depths its port computes. A port must reproduce these.
+static void
+test_screen_plane_web_parity()
+{
+	std::vector<float> P;
+	std::vector<uint32_t> I;
+	for (int i = 0; i <= 16; ++i) {
+		for (int j = 0; j <= 16; ++j) {
+			P.insert(P.end(), {(float)i / 16.0f - 0.5f, (float)j / 16.0f - 0.5f,
+			                   (float)((i * 7 + j * 3) % 11) / 32.0f});
+		}
+	}
+	for (uint32_t i = 0; i < 16; ++i) {
+		for (uint32_t j = 0; j < 16; ++j) {
+			const uint32_t a = i * 17 + j, b = a + 1, c = a + 17, d = c + 1;
+			I.insert(I.end(), {a, c, b, b, c, d});
+		}
+	}
+	const uint32_t n = (uint32_t)(P.size() / 3);
+	P.insert(P.end(), {0, 0, 0, 0.0078125f, 0, 0, 0, 0, -3});
+	P.insert(P.end(), {0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.5f, 0.5f, 0.5f});
+	I.insert(I.end(), {n, n + 1, n + 2, n + 3, n + 4, n + 5});
+	dxr::RobustFrameSampler s;
+	s.addTriangles(P.data(), 3 * sizeof(float), P.size() / 3, I.data(), I.size());
+	CHECK(s.triangleCount() == 513);
+	CHECK(std::fabs(s.totalArea() - 3.6731711886823177) < 1e-6);
+	const std::vector<float> pts = s.samplePoints();
+
+	// The web's model rotation is Rx(pitch) * Ry(yaw); the view axis is its
+	// third row.
+	static const struct
+	{
+		double yaw, pitch, glass;
+	} rows[] = {
+	    {0, 0, 0.18613117436567944},     {45, 0, 0.22156429290771484},   {90, 0, 0.15554404258728027},
+	    {180, 0, -0.12536173065503436},  {270, 0, 0.14139026403427124},  {30, 25, 0.22220892707506817},
+	    {200, -40, -0.0025701522827148438},
+	};
+	const double rad = 3.14159265358979323846 / 180.0;
+	const float pivot[3] = {0, 0, 0};
+	for (const auto &r : rows) {
+		const double y = r.yaw * rad, p = r.pitch * rad;
+		const float d[3] = {(float)(-std::cos(p) * std::sin(y)), (float)std::sin(p), (float)(std::cos(p) * std::cos(y))};
+		const float glass = -dxr::RobustScreenPlaneShiftForView(pts.data(), pts.size() / 3, pivot, d);
+		std::printf("web parity: yaw %g pitch %g glass %.9g (web %.9g, diff %.2g)\n", r.yaw, r.pitch,
+		            (double)glass, r.glass, (double)glass - r.glass);
+		CHECK(std::fabs((double)glass - r.glass) <= 1e-6);
+	}
+}
+
 int
 main()
 {
@@ -320,6 +372,7 @@ main()
 	test_transform_and_stride();
 	test_determinism_and_degenerate();
 	test_screen_plane_for_view();
+	test_screen_plane_web_parity();
 	if (g_fail != 0) {
 		std::printf("robust_frame_test: %d failure(s)\n", g_fail);
 		return 1;
