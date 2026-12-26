@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // robust_frame.h contract test: area weighting, outlier rejection, the p75
-// screen plane, transforms, determinism and the RobustFitExtent cap. Pure;
+// screen plane, the per-orientation screen plane (a third of the depth in
+// front), transforms, determinism and the RobustFitExtent cap. Pure;
 // runs everywhere.
 
 #include "robust_frame.h"
@@ -10,6 +11,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
+#include <vector>
 
 static int g_fail = 0;
 
@@ -190,6 +193,124 @@ test_determinism_and_degenerate()
 	CHECK(!fe.valid);
 }
 
+// A unit-radius ball with a long, thick tail toward -z: lopsided in depth, so
+// its median is far from the middle of its depth range.
+static void
+add_tailed_ball(dxr::RobustFrameSampler &s)
+{
+	const int nLat = 24, nLon = 48;
+	const float pi = 3.14159265f;
+	auto ball = [&](int i, int j, float o[3]) {
+		const float th = pi * (float)i / (float)nLat, ph = 2.0f * pi * (float)j / (float)nLon;
+		o[0] = std::sin(th) * std::cos(ph);
+		o[1] = std::cos(th);
+		o[2] = std::sin(th) * std::sin(ph);
+	};
+	auto tail = [&](int i, int j, float o[3]) {
+		const float t = (float)i / (float)nLat, ph = 2.0f * pi * (float)j / (float)nLon;
+		const float rad = 0.35f * (1.0f - 0.8f * t);
+		o[0] = rad * std::cos(ph);
+		o[1] = rad * std::sin(ph);
+		o[2] = -0.9f - 3.0f * t;
+	};
+	for (int i = 0; i < nLat; ++i) {
+		for (int j = 0; j < nLon; ++j) {
+			float a[3], b[3], c[3], d[3];
+			ball(i, j, a), ball(i + 1, j, b), ball(i + 1, j + 1, c), ball(i, j + 1, d);
+			s.addTriangle(a, b, c);
+			s.addTriangle(a, c, d);
+			tail(i, j, a), tail(i + 1, j, b), tail(i + 1, j + 1, c), tail(i, j + 1, d);
+			s.addTriangle(a, b, c);
+			s.addTriangle(a, c, d);
+		}
+	}
+}
+
+// The share of the 5th..95th percentile depth range in front of the glass,
+// measured independently of the implementation (a full sort of `pts`).
+static float
+front_share(const std::vector<float> &pts, const float pivot[3], const float d[3], float shift)
+{
+	std::vector<float> z;
+	for (size_t i = 0; i + 2 < pts.size(); i += 3) {
+		z.push_back((pts[i] - pivot[0]) * d[0] + (pts[i + 1] - pivot[1]) * d[1] + (pts[i + 2] - pivot[2]) * d[2]);
+	}
+	std::sort(z.begin(), z.end());
+	const float lo = z[(size_t)(0.05f * (float)(z.size() - 1) + 0.5f)];
+	const float hi = z[(size_t)(0.95f * (float)(z.size() - 1) + 0.5f)];
+	return (hi + shift) / (hi - lo); // a point sits in front of the glass when z + shift > 0
+}
+
+static void
+test_screen_plane_for_view()
+{
+	const float deg = 3.14159265f / 180.0f;
+	const float front[3] = {0, 0, 1}, back[3] = {0, 0, -1};
+	{
+		// Symmetric cube: hi = 0.5, lo = -0.5 (1/6 of the area is on each face),
+		// so the glass is at 1/6 whichever way round it faces.
+		dxr::RobustFrameSampler s;
+		add_cube(s);
+		dxr::RobustFrame f;
+		CHECK(s.compute(f));
+		const std::vector<float> pts = s.samplePoints();
+		CHECK(pts.size() == dxr::kRobustDepthPoints * 3);
+		const float origin[3] = {0, 0, 0};
+		const float sf = dxr::RobustScreenPlaneShiftForView(pts.data(), pts.size() / 3, origin, front);
+		const float sb = dxr::RobustScreenPlaneShiftForView(pts.data(), pts.size() / 3, origin, back);
+		CHECK(near(sf, -1.0f / 6.0f, 1e-5f));
+		CHECK(near(sb, -1.0f / 6.0f, 1e-5f));
+		// The other fractions: nothing in front, everything in front.
+		CHECK(near(dxr::RobustScreenPlaneShiftForView(pts.data(), pts.size() / 3, origin, front, 0.0f), -0.5f, 1e-5f));
+		CHECK(near(dxr::RobustScreenPlaneShiftForView(pts.data(), pts.size() / 3, origin, front, 1.0f), 0.5f, 1e-5f));
+		// Only the pivot-relative depth counts: moving the pivot moves the slide.
+		const float ahead[3] = {0, 0, 0.25f};
+		CHECK(near(dxr::RobustScreenPlaneShiftForView(pts.data(), pts.size() / 3, ahead, front), sf + 0.25f, 1e-5f));
+		// Points past the first kRobustDepthPoints are not read.
+		const std::vector<float> more = s.samplePoints(5000);
+		CHECK(std::memcmp(more.data(), pts.data(), pts.size() * sizeof(float)) == 0);
+		CHECK(dxr::RobustScreenPlaneShiftForView(more.data(), more.size() / 3, origin, front) == sf);
+		CHECK(dxr::RobustScreenPlaneShiftForView(pts.data(), 0, origin, front) == 0.0f);
+		CHECK(dxr::RobustScreenPlaneShiftForView(nullptr, 9, origin, front) == 0.0f);
+		// One point: it lands on the glass.
+		const float one[3] = {0, 0, 0.4f};
+		CHECK(near(dxr::RobustScreenPlaneShiftForView(one, 1, origin, front), -0.4f, 1e-6f));
+	}
+	{
+		dxr::RobustFrameSampler s;
+		add_tailed_ball(s);
+		dxr::RobustFrame f;
+		CHECK(s.compute(f));
+		// samplePoints is the head of compute()'s own draw: a frame of exactly
+		// those samples has the same percentiles.
+		const std::vector<float> pts = s.samplePoints();
+		dxr::RobustFrame head;
+		CHECK(s.compute(head, (int)dxr::kRobustDepthPoints));
+		for (int i = 0; i < 3; ++i) {
+			std::vector<float> a;
+			for (size_t k = 0; k < pts.size(); k += 3) {
+				a.push_back(pts[k + (size_t)i]);
+			}
+			std::sort(a.begin(), a.end());
+			CHECK(a[(size_t)(0.5f * (float)(a.size() - 1) + 0.5f)] == head.median[i]);
+			CHECK(a[(size_t)(0.99f * (float)(a.size() - 1) + 0.5f)] == head.p99[i]);
+		}
+		// Lopsided: the pivot is well off the middle of the depth range.
+		CHECK(f.pivot[2] - 0.5f * (f.p01[2] + f.p99[2]) > 0.5f);
+		// Judged on 65,536 samples, not on the 2048 the rule reads.
+		const std::vector<float> all = s.samplePoints((size_t)dxr::kRobustFrameSamples);
+		for (float yaw : {0.0f, 180.0f, 90.0f, 37.0f, 215.0f}) {
+			const float d[3] = {std::sin(yaw * deg), 0.0f, std::cos(yaw * deg)};
+			const float shift = dxr::RobustScreenPlaneShiftForView(pts.data(), pts.size() / 3, f.pivot, d);
+			CHECK(near(front_share(pts, f.pivot, d, shift), 1.0f / 3.0f, 1e-4f));
+			CHECK(near(front_share(all, f.pivot, d, shift), 1.0f / 3.0f, 0.03f));
+		}
+		// The rest-pose slide does not hold once turned round: that is the bug.
+		CHECK(std::fabs(front_share(all, f.pivot, back, dxr::RobustScreenPlaneShift(f)) - 1.0f / 3.0f) > 0.1f);
+	}
+	CHECK(dxr::RobustFrameSampler{}.samplePoints().empty());
+}
+
 int
 main()
 {
@@ -198,6 +319,7 @@ main()
 	test_area_not_vertex_weighting();
 	test_transform_and_stride();
 	test_determinism_and_degenerate();
+	test_screen_plane_for_view();
 	if (g_fail != 0) {
 		std::printf("robust_frame_test: %d failure(s)\n", g_fail);
 		return 1;
