@@ -405,11 +405,11 @@
       ]
     },
     {
-      "name": "mostly fixed cost: small gains, step after step, are not worth it",
+      "name": "mostly fixed cost: small gains, step after step: the scale goes back up as far as the budget allows",
       "device": { "fixed": 1.5, "pixels": 0.5, "vsync": "off" },
       "checks": [
-        { "t": 20, "scale": [1, 1], "reason": "NotPixelBound" },
-        { "from": 20, "to": 600, "changes": [0, 0] }
+        { "t": 20, "scale": [0.7, 0.7] },
+        { "from": 20, "to": 600, "changes": [0, 14], "scale": [0.7, 0.8] }
       ]
     },
     {
@@ -1086,11 +1086,82 @@
       ]
     },
     {
-      "name": "mostly fixed cost, and a climb in which every step costs a little: it stays at 1",
-      "device": { "fixed": 2, "pixels": 0.9, "vsync": "off" },
+      "name": "mostly fixed cost, at rest where the climb ended, then a little slower: accepted",
+      "device": { "fixed": 2, "pixels": 0.5714, "vsync": "off" },
+      "events": [{ "t": 100, "device": { "fixed": 2.4 } }],
       "checks": [
-        { "t": 90, "scale": [1, 1] },
-        { "from": 90, "to": 600, "changes": [0, 0] }
+        { "t": 100, "scale": [0.7, 0.7] },
+        { "from": 100, "to": 145, "changes": [0, 2], "scale": [0.7, 0.8], "reasons": { "Missed": [0, 0] } }
+      ]
+    },
+    {
+      "name": "mostly fixed cost: from 0.5 to 1 the interval grows by 20 % in small steps, and most of the way is not worth it",
+      "device": { "fixed": 2, "pixels": 0.5714, "vsync": "off" },
+      "checks": [
+        { "t": 60, "scale": [0.6, 0.7] },
+        { "from": 60, "to": 3600, "scale": [0.6, 0.8] },
+        { "t": 3600, "scale": [0.6, 0.7], "remembered": { "scale": [0.6, 0.7], "held": true } }
+      ]
+    },
+    {
+      "name": "mostly fixed cost: from 0.5 to 1 the interval grows by 45 % in small steps, and most of the way is not worth it",
+      "device": { "fixed": 2, "pixels": 1.412, "vsync": "off" },
+      "checks": [
+        { "t": 60, "scale": [0.6, 0.6] },
+        { "from": 60, "to": 3600, "scale": [0.6, 0.8] },
+        { "t": 3600, "scale": [0.6, 0.6], "remembered": { "scale": [0.6, 0.6], "held": true } }
+      ]
+    },
+    {
+      "name": "mostly fixed cost: from 0.5 to 1 the interval grows by 3 %",
+      "device": { "fixed": 2, "pixels": 0.081, "vsync": "off" },
+      "checks": [
+        { "t": 60, "scale": [1, 1] },
+        { "from": 60, "to": 600, "changes": [0, 0] }
+      ]
+    },
+    {
+      "name": "mostly fixed cost, then 43 ms whatever is drawn: what was spent does not keep the scale down",
+      "device": { "fixed": 2, "pixels": 0.5714, "vsync": "off" },
+      "events": [{ "t": 100, "device": { "fixed": 2.6, "pixels": 0 } }],
+      "checks": [
+        { "t": 100, "scale": [0.6, 0.7] },
+        { "t": 300, "scale": [1, 1] }
+      ]
+    },
+    {
+      "name": "mostly fixed cost, and a reset: the way up has its whole budget again",
+      "device": { "fixed": 2, "pixels": 0.5714, "vsync": "off" },
+      "events": [{ "t": 60, "reset": true }],
+      "checks": [
+        { "t": 60, "scale": [0.7, 0.7] },
+        { "t": 120, "scale": [0.7, 0.7] }
+      ]
+    },
+    {
+      "name": "mostly fixed cost, then everything costs twice as much: the way up has its whole budget again",
+      "device": { "fixed": 2, "pixels": 0.5714, "vsync": "off" },
+      "events": [{ "t": 60, "device": { "fixed": 4, "pixels": 1.1428 } }],
+      "checks": [
+        { "t": 60, "scale": [0.7, 0.7] },
+        { "t": 200, "scale": [0.7, 0.7] }
+      ]
+    },
+    {
+      "name": "mostly fixed cost with an uneven frame rate: an hour of re-tests does not creep up past the budget",
+      "device": { "fixed": 1.6, "pixels": 0.7, "vsync": "off", "jitter": 0.03 },
+      "checks": [
+        { "t": 60, "scale": [0.5, 0.8] },
+        { "from": 1800, "to": 3600, "scale": [0.5, 0.8] },
+        { "t": 3600, "scale": [0.5, 0.7] }
+      ]
+    },
+    {
+      "name": "mostly fixed cost with an uneven frame rate: the last step inside the budget, not one more",
+      "device": { "fixed": 2, "pixels": 0.7, "vsync": "off", "jitter": 0.03 },
+      "checks": [
+        { "from": 1800, "to": 3600, "scale": [0.5, 0.8] },
+        { "t": 3600, "scale": [0.5, 0.7] }
       ]
     }
   ]

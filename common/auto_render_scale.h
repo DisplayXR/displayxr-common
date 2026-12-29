@@ -86,8 +86,17 @@
  *   - It goes in raise steps of 0.10 (or the extra step off), with no wait but the settle
  *     frames and one window at each step.
  *   - A step up costs something when the interval is longer than at the step before it, by
- *     so much that going back down would gain gainThreshold (7 %) or more. One that does
- *     not is kept.
+ *     so much that going back down would gain gainThreshold (7 %) or more. It also does
+ *     when the interval is more than climbBudget (10 %) longer than where the way up began:
+ *     many small costs add up. A step that does not cost something is kept.
+ *   - The budget is for the whole way up. A re-test that goes on from where a climb ended
+ *     gets what is left of it, not a new one: the part that is spent is kept as a factor,
+ *     so it still holds when the content changes. It starts over with new lowering, a held
+ *     raise, reset(), loaded(), restore() and allowExtraStep() with a new value.
+ *   - What is spent is measured where the climb ended, as the mean of 8 windows. Once some of it
+ *     is spent, a step up also gets up to 8 windows instead of two (fewer when it is too long
+ *     by another gainThreshold): with an uneven frame rate two windows are wrong now and
+ *     then, and every wrong "it costs nothing" would take the scale further up.
  *   - When two windows in a row (and their mean) say that a step costs something, the climb
  *     ends: back to the last state that was kept (Reason::RaiseFailed).
  *
@@ -97,10 +106,9 @@
  * climb ended, it is tested from time to time: retestAfterS (10 s) after it got there, two
  * misses in a row start a climb (Reason::Retest). Its first step is judged by the mean of
  * two windows. That stutters less than a jump on a device that really is slow.
- *   - The step costs something: back down (Reason::RaiseFailed). If the first window there
- *     is shorter again by gainThreshold, the test says that it is worth being here. TWO
- *     such tests at the same state CONFIRM it. If it is not shorter again, the test says
- *     nothing;
+ *   - The step costs something: back down (Reason::RaiseFailed). If the step still costs
+ *     something against the first window there, the test says that it is worth being here.
+ *     TWO such tests at the same state CONFIRM it. If it does not, the test says nothing;
  *   - It does not: the verdict is "not pixel-bound", and the climb goes on. If that state is
  *     the remembered one, it is no longer held.
  *   - The wait for the next test doubles after every climb that a step has ended, up to
@@ -176,6 +184,7 @@ struct AutoRenderScaleConfig {
     int stepsWithoutGain = 3;        //!< so many in a row: pixels are not the limit
     double worseBy = 0.20;           //!< then lower again only when the interval grew by this
     double onTimeS = 2.0;            //!< on time this long: lowering, or "not pixel-bound" (the first time), is over
+    double climbBudget = 0.10;       //!< all steps of a way up together may cost this much
     double onTimeAgainS = 10.0;      //!< the same for "not pixel-bound" from its second time in a run on
     double retestAfterS = 10.0;      //!< at rest below 1 and still missing: is it worth being there?
     double retestMaxS = 600.0;       //!< the wait doubles after every one that said yes, up to this
@@ -287,8 +296,11 @@ private:
     void raiseFailed();
     bool climb(bool missing, double seconds);
     bool startClimb(double ms, Reason reason);
+    bool endClimb(double ms);
     bool retestDue() const;
     void forgetTests();
+    double longMs() const;
+    bool costs(double ms, double fromMs, double startMs) const;
     void notPixelBound(double acceptedMs);
     State raisedOnce(int steps) const;
     bool moveTo(State to, Reason reason);
@@ -341,6 +353,12 @@ private:
     State climbFrom_;
     State kept_;                // ...the last step that cost nothing
     double keptMs_ = 0.0;
+    double climbStartMs_ = 0.0; // the interval where the way up began...
+    double spent_ = 1.0;        // ...and how much longer (a factor) it is at the state it led to
+    bool spentDue_ = false;     // ...which is measured there
+    static constexpr int kLongWindows = 8;
+    double recentMs_[kLongWindows] = {};  // the last windows at this state
+    int recent_ = 0;            // so many since it got here
     bool notPixelBound_ = false;
     double limitGoneS_ = 2.0;   // on time this long ends it...
     double nextLimitGoneS_ = 2.0;  // ...and this long after the next verdict

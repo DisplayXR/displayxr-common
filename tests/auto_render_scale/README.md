@@ -24,12 +24,18 @@ The header has all of them. These are easy to miss:
 5. The way up after "not pixel-bound" is always the climb, also after a reset() or a restore(): steps of 0.10 (or the
    extra step off), one window at each. It does not end where lowering began, but at 1 or at a step that costs something.
    A step costs something when the interval gets so much longer than at the step before that going back down gains `gainThreshold`
-   (7 %) or more, in two windows in a row. Then the scale goes back to the last step that was kept.
+   (7 %) or more, or when it is more than `climbBudget` (10 %) longer than where the way up began, in two windows in a row.
+   Then the scale goes back to the last step that was kept. A re-test that goes on from there has only the rest of the budget:
+   what was spent is kept as a factor of the interval, until new lowering, a held raise, reset(), loaded(), restore() or a
+   change of allowExtraStep().
+   What was spent is the mean of 8 windows where the climb ended. Once some of it is spent, a step up gets up to 8 windows,
+   not two; it ends earlier only when the interval is too long by another `gainThreshold`.
 6. The re-test: wherever the scale rests below 1 (or with the extra step on) with frames still missing, a climb starts after
-   `retestAfterS` (10 s). Its first step is judged by the mean of two windows. The wait doubles after every climb that a step has
+   `retestAfterS` (10 s). Its first step is judged by the mean of two windows (or as in 5, once part of the budget
+   is spent). The wait doubles after every climb that a step has
    ended, up to `retestMaxS` (600 s), and the re-tests never stop.
-7. Two re-tests that agree confirm a state. One agrees if its first step costs something and the interval is shorter by 7 %
-   again after going back. reset(), loaded(), restore(), a change of allowExtraStep() and new lowering start the count
+7. Two re-tests that agree confirm a state. One agrees if its first step costs something, and still does (by the
+   same two limits) against the first window after going back. reset(), loaded(), restore(), a change of allowExtraStep() and new lowering start the count
    over, and the wait too; new lowering only if the frames had been on time for `onTimeAgainS` in one piece.
 8. What to remember comes from the controller (stateToSave()): the last state that was on time for `rememberAfterS`
    (30 s) without a missing window or a change. Until there is one, it is the state the controller started from,
@@ -63,7 +69,7 @@ changes), without prescribing its steps.
 
 **`config`** has the names and defaults of `dxr::AutoRenderScaleConfig`: `floor` 0.5, `startScale` 1,
 `extraStep` false (the app has an extra step), `extraStepFirst` false, `targetRatio` 1.12,
-`gainThreshold` 0.07, `stepsWithoutGain` 3, `worseBy` 0.2, `onTimeS` 2, `onTimeAgainS` 10, `retestAfterS` 10, `retestMaxS` 600, `rememberAfterS` 30,
+`gainThreshold` 0.07, `stepsWithoutGain` 3, `worseBy` 0.2, `onTimeS` 2, `onTimeAgainS` 10, `retestAfterS` 10, `retestMaxS` 600, `climbBudget` 0.1, `rememberAfterS` 30,
 `afterLoadS` 30, `afterLoadWaitS` 2, `minWaitS` 4, `maxWaitS` 60,
 `minPeriodMs` 16.6, `stateExpiryS` 86400.
 
