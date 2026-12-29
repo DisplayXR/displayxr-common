@@ -18,7 +18,7 @@ constexpr double kWindowMs = 500.0;     // a slow device closes a window on time
 constexpr int kWindowMinFrames = 6;     // ...with at least this many frames
 constexpr int kSettleFrames = 4;
 constexpr double kOutlier = 4.0;        // x the period
-constexpr double kProbationS = 2.0;     // on time this long: a raise holds, lowering is over
+constexpr double kProbationS = 2.0;     // on time this long: a raise holds
 constexpr double kLateFailS = 60.0;     // a miss this soon after a raise counts against it
 
 }  // namespace
@@ -213,7 +213,10 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
     }
     badWindows_ = 0;
     stableS_ += seconds;
-    if (stableS_ >= kProbationS) lowering_ = false;
+    if (stableS_ >= cfg_.onTimeS) {
+        lowering_ = false;
+        notPixelBound_ = false;  // the limit is gone
+    }
     return raise();
 }
 

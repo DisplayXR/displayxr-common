@@ -968,7 +968,8 @@ if (autoScale.frame({nowSeconds, displayPeriodMs})) {
 - Two measuring windows over 1.12x the period lower the scale, by more for a larger miss. A raise is a trial that is
   taken back when it misses frames, with a growing wait before the next.
 - Lowering must pay: when the interval does not get shorter, pixels are not the limit, so the scale goes back to where
-  it began (`Reason::NotPixelBound`) and stays there until the interval gets clearly worse, or `reset()`.
+  it began (`Reason::NotPixelBound`) and stays there until the interval gets clearly worse, the
+  frames have been on time for 2 s (the limit is gone), or `reset()`.
 - Call `reset()` for new content (it keeps the scale), and `pause()` while something other than the drawing decides the
   frame rate: loads, a covered or backgrounded window, the first frames after a resume, a 2D/3D switch, a refresh-rate change.
 - Remember the state only when `onTrial()` is false.

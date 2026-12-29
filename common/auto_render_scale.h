@@ -61,10 +61,14 @@
  * (Reason::NotPixelBound), and t0 becomes the interval to live with. It is NOT retried
  * on a timer, since each try is a visible loss of sharpness that buys nothing: lowering
  * starts again only when two windows in a row are more than worseBy (20 %) longer than
- * t0, or after reset(), or once a raise from there has held (t0 was measured at another
- * scale then). So an app whose content changes its nature must call reset().
- * Lowering that ends at the last step with a gain stays there. The next miss counts as
- * a new start once the frames have been on time for 2 s.
+ * t0, or once that state has ended. What ends it, after which misses are judged from
+ * scratch:
+ *   - frames on time for onTimeS (2 s) without a missing window: the limit is gone;
+ *   - a raise that has held: t0 was measured at another scale;
+ *   - reset().
+ * Lowering that reaches the last step with a gain stays there, and is not judged again.
+ * A miss counts as a new start (a new s0 and t0) only after onTimeS on time; until then
+ * it belongs to the lowering that is under way.
  *
  * RAISING. Vsync hides how much time is left over, so a raise is a trial. After a wait
  * (4 s at first) on target the scale goes one step up; if frames are then missed, it
@@ -102,6 +106,7 @@ struct AutoRenderScaleConfig {
     double gainThreshold = 0.07;     //!< a step that shortens the interval by less gained nothing
     int stepsWithoutGain = 3;        //!< so many in a row: pixels are not the limit
     double worseBy = 0.20;           //!< then lower again only when the interval grew by this
+    double onTimeS = 2.0;            //!< on time this long: lowering, or "not pixel-bound", is over
     double minWaitS = 4.0;           //!< on target before a raise...
     double maxWaitS = 60.0;          //!< ...doubling up to this
     double minPeriodMs = 16.6;       //!< a shorter display period counts as this; 0 = off
@@ -210,7 +215,7 @@ private:
     double stableS_ = 0.0;      // time without a missing window at this scale
 
     // Lowering
-    bool lowering_ = false;     // since start_, and not on time for 2 s yet
+    bool lowering_ = false;     // since start_, and not on time for onTimeS yet
     bool decided_ = false;      // the last step was reached, and it was worth it
     State start_;
     double startMs_ = 0.0;      // t0

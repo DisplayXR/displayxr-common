@@ -323,6 +323,30 @@
       ]
     },
     {
+      "name": "not pixel-bound: the limit goes away, then pixel-bound content without a reset",
+      "device": { "fixed": 2.01, "pixels": 0, "vsync": "off" },
+      "events": [
+        { "t": 30, "device": { "fixed": 0, "pixels": 0.5 } },
+        { "t": 90, "device": { "pixels": 2 } }
+      ],
+      "checks": [
+        { "t": 30, "scale": [1, 1], "reason": "NotPixelBound" },
+        { "from": 20, "to": 90, "changes": [0, 0], "scale": [1, 1] },
+        { "t": 96, "scale": [0.5, 0.75] },
+        { "from": 90, "to": 600, "reasons": { "NotPixelBound": [0, 0] } },
+        { "t": 600, "scale": [0.65, 0.7] }
+      ]
+    },
+    {
+      "name": "not pixel-bound: a second on time now and then does not end it",
+      "device": { "fixed": 2.01, "pixels": 0, "vsync": "off" },
+      "events": [
+        { "t": 20, "everyS": 10, "times": 50, "device": { "fixed": 1 } },
+        { "t": 21, "everyS": 10, "times": 50, "device": { "fixed": 2.01 } }
+      ],
+      "checks": [{ "from": 15, "to": 520, "changes": [0, 0], "scale": [1, 1] }]
+    },
+    {
       "name": "not pixel-bound: a new scene is looked at afresh",
       "device": { "fixed": 2.01, "pixels": 0, "vsync": "off" },
       "events": [

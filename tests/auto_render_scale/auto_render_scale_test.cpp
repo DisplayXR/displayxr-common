@@ -201,7 +201,7 @@ struct Device {
 dxr::AutoRenderScaleConfig ReadConfig(const Json& j)
 {
     j.only({"floor", "startScale", "extraStep", "extraStepFirst", "targetRatio", "gainThreshold", "stepsWithoutGain",
-            "worseBy", "minWaitS", "maxWaitS", "minPeriodMs", "stateExpiryS"});
+            "worseBy", "onTimeS", "minWaitS", "maxWaitS", "minPeriodMs", "stateExpiryS"});
     dxr::AutoRenderScaleConfig c;
     const auto num = [&](const char* key, double& out) {
         if (const Json* v = j.find(key)) out = v->num();
@@ -211,6 +211,7 @@ dxr::AutoRenderScaleConfig ReadConfig(const Json& j)
     num("targetRatio", c.targetRatio);
     num("gainThreshold", c.gainThreshold);
     num("worseBy", c.worseBy);
+    num("onTimeS", c.onTimeS);
     num("minWaitS", c.minWaitS);
     num("maxWaitS", c.maxWaitS);
     num("minPeriodMs", c.minPeriodMs);

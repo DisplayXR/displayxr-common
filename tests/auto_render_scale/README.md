@@ -9,6 +9,17 @@ may take other steps on the way.
 
 `auto_render_scale_test [cases.json] [--trace]` prints every change with `--trace`.
 
+## Rules a port must match
+
+The header has all of them. These are easy to miss:
+
+- "Not pixel-bound" ends when the frames have been on time for `onTimeS` (2 s) without a missing window: the
+  limit is gone, and later misses are judged from scratch.
+- It also ends when a raise has held, because the accepted interval was measured at another scale, and at reset().
+- Lowering that reaches the last step with a gain stays there, and is not judged again.
+- A miss counts as a new start (a new starting scale and interval) only after `onTimeS` on time. Until then it
+  belongs to the lowering that is under way.
+
 ## The file
 
 `{ "schema": 1, "about": ..., "cases": [ ... ] }`. Unknown keys are errors. A case has:
@@ -23,7 +34,7 @@ may take other steps on the way.
 
 **`config`** has the names and defaults of `dxr::AutoRenderScaleConfig`: `floor` 0.5, `startScale` 1,
 `extraStep` false (the app has an extra step), `extraStepFirst` false, `targetRatio` 1.12,
-`gainThreshold` 0.07, `stepsWithoutGain` 3, `worseBy` 0.2, `minWaitS` 4, `maxWaitS` 60,
+`gainThreshold` 0.07, `stepsWithoutGain` 3, `worseBy` 0.2, `onTimeS` 2, `minWaitS` 4, `maxWaitS` 60,
 `minPeriodMs` 16.6, `stateExpiryS` 86400.
 
 **`device`**
