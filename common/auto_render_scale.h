@@ -93,6 +93,9 @@
  *     gets what is left of it, not a new one: the part that is spent is kept as a factor,
  *     so it still holds when the content changes. It starts over with new lowering, a held
  *     raise, reset(), loaded(), restore() and allowExtraStep() with a new value.
+ *   - Where the way up began, the interval is the mean of the last 8 windows there (or as many
+ *     as there are); the interval of the moment instead when that is longer by gainThreshold,
+ *     because then a slow spell is on and the step will be measured in it too.
  *   - What is spent is measured where the climb ended, as the mean of 8 windows. Once some of it
  *     is spent, a step up also gets up to 8 windows instead of two (fewer when it is too long
  *     by another gainThreshold): with an uneven frame rate two windows are wrong now and

@@ -1163,6 +1163,15 @@
         { "from": 1800, "to": 3600, "scale": [0.5, 0.8] },
         { "t": 3600, "scale": [0.5, 0.7] }
       ]
+    },
+    {
+      "name": "33.5 ms whatever is drawn, and 60 ms for 1.5 s in every 7 s: the re-tests still find the way back to 1",
+      "device": { "fixed": 2.01, "pixels": 0, "vsync": "off" },
+      "events": [
+        { "t": 1, "everyS": 7, "times": 85, "device": { "fixed": 3.6 } },
+        { "t": 2.5, "everyS": 7, "times": 85, "device": { "fixed": 2.01 } }
+      ],
+      "checks": [{ "t": 600, "scale": [1, 1] }]
     }
   ]
 }

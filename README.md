@@ -968,7 +968,7 @@ if (autoScale.frame({nowSeconds, displayPeriodMs})) {
 - Two measuring windows over 1.12x the period lower the scale, by more for a larger miss. A raise is a trial that is
   taken back when it misses frames, with a growing wait before the next.
 - Lowering must pay: when the interval does not get shorter, pixels are not the limit, so the scale climbs back
-  step by step, to 1 or to a step that costs something (`Reason::NotPixelBound`), and stays there until the interval gets clearly worse, the
+  step by step, to 1 or to a step that costs something, alone or added up (`Reason::NotPixelBound`), and stays there until the interval gets clearly worse, the
   frames have been on time for a while (the limit is gone; 2 s, longer when it keeps coming back), or `reset()`.
 - Where frames still miss at a scale below 1, one step up is tried after 10 s, and then ever more rarely. If that is
   no slower, the scale climbs on.

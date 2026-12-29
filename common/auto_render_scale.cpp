@@ -214,7 +214,9 @@ bool AutoRenderScale::startClimb(double ms, Reason reason)
     retest_ = reason == Reason::Retest;
     climbFrom_ = kept_ = at_;
     keptMs_ = ms;
-    climbStartMs_ = longMs() / spent_;
+    // The long mean, unless this very moment is much slower: the step will be measured in it too.
+    const double longerMs = longMs();
+    climbStartMs_ = (longerMs <= ms * (1.0 - cfg_.gainThreshold) ? ms : longerMs) / spent_;
     return moveTo(raisedOnce(2), reason);
 }
 

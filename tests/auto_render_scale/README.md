@@ -28,7 +28,8 @@ The header has all of them. These are easy to miss:
    Then the scale goes back to the last step that was kept. A re-test that goes on from there has only the rest of the budget:
    what was spent is kept as a factor of the interval, until new lowering, a held raise, reset(), loaded(), restore() or a
    change of allowExtraStep().
-   What was spent is the mean of 8 windows where the climb ended. Once some of it is spent, a step up gets up to 8 windows,
+   The interval where the way up began is the mean of the last 8 windows there (or as many as there are), or that of the
+   moment when it is longer by `gainThreshold`: then a slow spell is on. What was spent is the mean of 8 windows where the climb ended. Once some of it is spent, a step up gets up to 8 windows,
    not two; it ends earlier only when the interval is too long by another `gainThreshold`.
 6. The re-test: wherever the scale rests below 1 (or with the extra step on) with frames still missing, a climb starts after
    `retestAfterS` (10 s). Its first step is judged by the mean of two windows (or as in 5, once part of the budget
