@@ -176,6 +176,7 @@ void AutoRenderScale::notPixelBound(double acceptedMs)
 {
     notPixelBound_ = true;
     acceptedMs_ = acceptedMs;
+    if (again_) return;  // the same verdict once more, not a new one
     limitGoneS_ = nextLimitGoneS_;
     const double next = nextLimitGoneS_ > cfg_.onTimeS ? nextLimitGoneS_ * 2.0 : cfg_.onTimeAgainS;
     nextLimitGoneS_ = (std::max)(cfg_.onTimeS, (std::min)(cfg_.maxWaitS, next));
@@ -188,6 +189,8 @@ void AutoRenderScale::forgetTests()
     spentDue_ = false;
     worseMs_ = 0.0;
     retestWaitS_ = cfg_.retestAfterS;
+    lowerAgainWaitS_ = cfg_.lowerAgainS;
+    again_ = false;
 }
 
 //! Is `ms` too long for a step up from a state with the interval `fromMs`? `startMs` is the
@@ -269,7 +272,15 @@ bool AutoRenderScale::climb(bool missing, double seconds)
 //! Two windows in a row miss at a state that is not left downward: is it worth being here?
 bool AutoRenderScale::retestDue() const
 {
-    return !(at_ == State{kMaxIdx, false}) && restS_ >= retestWaitS_ && !spentDue_;
+    return !afterLoad() && !(at_ == State{kMaxIdx, false}) && restS_ >= retestWaitS_ && !spentDue_;
+}
+
+//! Misses have been accepted here for a while: time to see whether lowering pays now?
+bool AutoRenderScale::lowerAgainDue()
+{
+    if (atLastStep() || restS_ < lowerAgainWaitS_) return false;
+    lowerAgainWaitS_ = (std::max)(cfg_.lowerAgainS, (std::min)(cfg_.retestMaxS, lowerAgainWaitS_ * 2.0));
+    return true;
 }
 
 bool AutoRenderScale::frame(const Frame& f)
@@ -348,7 +359,7 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
         worseMs_ = 0.0;
     }
     // It gets no better than this, on time or not. The time after a load does not count.
-    if (agreed_ >= kConfirmed && (std::min)(restS_, lastS_ - loadUntilS_) >= cfg_.rememberAfterS)
+    if ((judges() ? agreed_ >= kConfirmed : atLastStep()) && (std::min)(restS_, lastS_ - loadUntilS_) >= cfg_.rememberAfterS)
         saved_ = {scale(), at_.extra, true};
 
     if (missing) {
@@ -356,13 +367,20 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
         heldS_ = 0.0;
         if (notPixelBound_ && !(intervalMs_ > acceptedMs_ * (1.0 + cfg_.worseBy))) {
             badWindows_ = 0;
-            return retestDue() && startClimb(intervalMs_, Reason::Retest);
+            if (retestDue()) return startClimb(intervalMs_, Reason::Retest);
+            if (!lowerAgainDue()) return false;
+            again_ = true;
+            notPixelBound_ = false;
         }
         const double meanMs = 0.5 * (lastBadMs_ + intervalMs_);
         lastBadMs_ = intervalMs_;
         if (++badWindows_ < 2) return false;
         if (raised_ && sinceRaiseS_ < kLateFailS) raiseFailed();
         raised_ = false;
+        if (!judges()) {
+            badWindows_ = 0;
+            return !atLastStep() && lower(ratio);
+        }
         if (atLastStep() && (!lowering_ || decided_)) {
             return retestDue() && startClimb(meanMs, Reason::Retest);
         }
@@ -371,13 +389,13 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
             decided_ = false;
             agreed_ = 0;
             spent_ = 1.0;
-            if (wasOnTime_) forgetTests();
+            if (wasOnTime_ && !again_) forgetTests();
             wasOnTime_ = false;
             notPixelBound_ = false;
             startMs_ = meanMs;
             fitScale_ = scaleOf(at_.idx) / std::sqrt(meanMs / periodMs);
             noGain_ = 0;
-        } else if (!decided_ && !loweringPays(meanMs)) {
+        } else if (!decided_ && !afterLoad() && !loweringPays(meanMs)) {
             notPixelBound((std::max)(startMs_, meanMs));
             return startClimb(meanMs, Reason::NotPixelBound);
         }
@@ -391,7 +409,7 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
     badWindows_ = 0;
     stableS_ += seconds;
     hold(seconds);
-    if (stableS_ >= cfg_.onTimeS) lowering_ = false;
+    if (stableS_ >= cfg_.onTimeS) lowering_ = again_ = false;
     if (stableS_ >= cfg_.onTimeAgainS) wasOnTime_ = true;
     if (stableS_ >= limitGoneS_) notPixelBound_ = false;  // the limit is gone
     return raise();
@@ -412,8 +430,11 @@ bool AutoRenderScale::loweringPays(double ms)
     if (fitScale_ < cfg_.floor) return true;  // only the last step decides
     const int fitIdx = (std::max)(floorIdx_, static_cast<int>(std::floor(fitScale_ * kStepsPerUnit + 1e-6)));
     if (at_.idx > fitIdx) return true;
-    noGain_ = ms > stepMs_ * (1.0 - cfg_.gainThreshold) ? noGain_ + 1 : 0;
-    return noGain_ < cfg_.stepsWithoutGain;
+    // So many steps together, not each alone: small gains add up.
+    if (noGain_++ == 0) blockMs_ = stepMs_;
+    if (noGain_ < cfg_.stepsWithoutGain) return true;
+    noGain_ = 0;
+    return ms <= blockMs_ * (1.0 - cfg_.gainThreshold);
 }
 
 bool AutoRenderScale::lower(double ratio)

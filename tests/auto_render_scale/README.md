@@ -11,17 +11,47 @@ may take other steps on the way.
 
 ## Rules a port must match
 
-The header has all of them. These are easy to miss:
+There are two modes, and every case says which one it is for (`judgeLowering` in its `config`).
+The header has all the rules. These are easy to miss.
 
-1. "Not pixel-bound" ends when the frames have been on time for `onTimeS` (2 s) without a missing window: the
+### The default (`judgeLowering` false)
+
+It is the controller it comes from, step for step. `gs_adaptive_scale.{h,cpp}` is an unchanged copy of that one, for
+the test only, and `auto_render_scale_reference_test.cpp` requires the same scale and extra step after every frame of
+4000 random device histories. A port can do the same.
+
+1. Two missing windows in a row lower the scale, whatever the last step gained. At the last step nothing more happens.
+2. The raise step is 0.05 after a failed raise, and 0.10 again once the wait is back at its shortest. The wait is halved
+   when the next raise starts after one that held. A raise also counts as failed when the scale is lowered within 60 s of it.
+3. What to remember comes from the controller (stateToSave()): the last state that was on time for `rememberAfterS`
+   (30 s) without a missing window or a change, or the last step after `rememberAfterS` there, on time or not. Until there
+   is one, it is the state the controller started from, marked as not held.
+4. loaded() is reset() plus a time of `afterLoadS` (30 s) that counts nothing towards remembering. In that
+   time `afterLoadWaitS` (2 s) takes the place of `minWaitS` as the shortest wait before every raise, and a raise that
+   fails doubles the wait but leaves the raise step at 0.10. When the time is over, the wait is counted from `minWaitS`
+   again, with the same number of doublings. A reset() or restore() in that time does not end it.
+5. When the extra step is withdrawn, a remembered state that had it is no longer held.
+6. The app is told about the starting state: the first frame() after the start or a restore() reports it.
+
+### Experimental (`judgeLowering` true)
+
+Not for shipping defaults: these rules have only ever seen simulated devices, and each review found some that they left
+missing frames. A port does not need them. Rules 1 and the second half of 3 are replaced by:
+
+1. Lowering does not pay when `stepsWithoutGain` (3) steps in a row, from the scale that should fit downward, gained less than
+   `gainThreshold` (7 %) together, or all the steps down to the last one did.
+2. "Not pixel-bound" ends when the frames have been on time for `onTimeS` (2 s) without a missing window: the
    limit is gone, and later misses are judged from scratch. From the second such verdict in a run on, it takes
    `onTimeAgainS` (10 s), doubled by each further one, up to `maxWaitS`. Only restore() starts that over.
-2. It also ends when a raise has held, because the accepted interval was measured at another scale, and at reset().
-3. The interval that is accepted is the longer of the one lowering started with and the one it ended with: the first
+   It also ends when a raise has held, because the accepted interval was measured at another scale, and at reset().
+3. Lowering is tried again after misses have been accepted at one scale for `lowerAgainS` (30 s). The wait doubles every time, up
+   to `retestMaxS`. The same verdict again does not count as a further one in rule 2.
+4. In the `afterLoadS` after a load there is no verdict, no climb and no re-test.
+5. The interval that is accepted is the longer of the one lowering started with and the one it ended with: the first
    can be a mixture of good and bad frames.
-4. A miss counts as a new start (a new starting scale and interval) only after `onTimeS` on time. Until then it
+6. A miss counts as a new start (a new starting scale and interval) only after `onTimeS` on time. Until then it
    belongs to the lowering that is under way.
-5. The way up after "not pixel-bound" is always the climb, also after a reset() or a restore(): steps of 0.10 (or the
+7. The way up after "not pixel-bound" is always the climb, also after a reset() or a restore(): steps of 0.10 (or the
    extra step off), one window at each. It does not end where lowering began, but at 1 or at a step that costs something.
    A step costs something when the interval gets so much longer than at the step before that going back down gains `gainThreshold`
    (7 %) or more, or when it is more than `climbBudget` (10 %) longer than where the way up began, in two windows in a row.
@@ -31,30 +61,19 @@ The header has all of them. These are easy to miss:
    The interval where the way up began is the mean of the last 8 windows there (or as many as there are), or that of the
    moment when it is longer by `gainThreshold`: then a slow spell is on. What was spent is the mean of 8 windows where the climb ended. Once some of it is spent, a step up gets up to 8 windows,
    not two; it ends earlier only when the interval is too long by another `gainThreshold`.
-6. The re-test: wherever the scale rests below 1 (or with the extra step on) with frames still missing, a climb starts after
-   `retestAfterS` (10 s). Its first step is judged by the mean of two windows (or as in 5, once part of the budget
+8. The re-test: wherever the scale rests below 1 (or with the extra step on) with frames still missing, a climb starts after
+   `retestAfterS` (10 s). Its first step is judged by the mean of two windows (or as in 7, once part of the budget
    is spent). The wait doubles after every climb that a step has
    ended, up to `retestMaxS` (600 s), and the re-tests never stop.
-7. Two re-tests that agree confirm a state. One agrees if its first step costs something, and still does (by the
+9. Two re-tests that agree confirm a state. One agrees if its first step costs something, and still does (by the
    same two limits) against the first window after going back. reset(), loaded(), restore(), a change of allowExtraStep() and new lowering start the count
    over, and the wait too; new lowering only if the frames had been on time for `onTimeAgainS` in one piece.
-8. What to remember comes from the controller (stateToSave()): the last state that was on time for `rememberAfterS`
-   (30 s) without a missing window or a change. Until there is one, it is the state the controller started from,
-   marked as not held.
-9. A state that misses frames is remembered `rememberAfterS` after the last re-test, once it is confirmed. Until then a
+10. A state that misses frames is remembered `rememberAfterS` after the last re-test, once it is confirmed. Until then a
    restored one is used, but `held` stays false, so it keeps its old age. When a later re-test finds that the step
    up costs nothing, `held` becomes false again.
-10. loaded() is reset() plus a time of `afterLoadS` (30 s) that counts nothing towards remembering. In that
-    time `afterLoadWaitS` (2 s) takes the place of `minWaitS` as the shortest wait before every raise, and a raise that
-    fails doubles the wait but leaves the raise step at 0.10. When the time is over, the wait is counted from `minWaitS`
-    again, with the same number of doublings. A reset() or restore() in that time does not end it.
-11. The raise step is 0.05 after a failed raise, and 0.10 again once the wait is back at its shortest. The wait is halved
-    when the next raise starts after one that held. A raise also counts as failed when the scale is lowered within 60 s of it.
-12. When the extra step is withdrawn, a remembered state that had it is no longer held.
-13. The app is told about the starting state: the first frame() after the start or a restore() reports it.
 
 On a device that is really too slow the cases allow for the re-tests (a range for the scale and the number of
-changes), without prescribing its steps.
+changes), without prescribing its steps. Cases about one mechanism set `lowerAgainS` very high to keep rule 3 out.
 
 ## The file
 
@@ -69,8 +88,8 @@ changes), without prescribing its steps.
 | `checks` | what must hold; the case ends at the latest `t` / `to` in here |
 
 **`config`** has the names and defaults of `dxr::AutoRenderScaleConfig`: `floor` 0.5, `startScale` 1,
-`extraStep` false (the app has an extra step), `extraStepFirst` false, `targetRatio` 1.12,
-`gainThreshold` 0.07, `stepsWithoutGain` 3, `worseBy` 0.2, `onTimeS` 2, `onTimeAgainS` 10, `retestAfterS` 10, `retestMaxS` 600, `climbBudget` 0.1, `rememberAfterS` 30,
+`judgeLowering` false (the mode; every case gives it), `extraStep` false (the app has an extra step), `extraStepFirst` false, `targetRatio` 1.12,
+`gainThreshold` 0.07, `stepsWithoutGain` 3, `worseBy` 0.2, `onTimeS` 2, `onTimeAgainS` 10, `lowerAgainS` 30, `retestAfterS` 10, `retestMaxS` 600, `climbBudget` 0.1, `rememberAfterS` 30,
 `afterLoadS` 30, `afterLoadWaitS` 2, `minWaitS` 4, `maxWaitS` 60,
 `minPeriodMs` 16.6, `stateExpiryS` 86400.
 
@@ -115,7 +134,9 @@ With `"everyS": x, "times": n` the event happens n times, at `t + k * x` for k =
   would save, `{ "scale": range, "extraStep", "held" }`, of which the last two are optional.
 - Over a time: `from`, `to`, and any of `scale` (range of every frame's scale), `extraStep` (at every frame),
   `changes` (range: how many frames changed the scale or the extra step; the report of the starting state is not one), `reasons` (per reason: range of how many),
-  `remembered` (`{ "scale": range }`, at every frame).
+  `remembered` (`{ "scale": range }`, at every frame), `missing` (range: the share of the time in which frames are missed, 0 to 1.
+  The frames are taken in blocks of at least 6 frames and at least 30 display periods; in a missing block the mean interval is above
+  1.12 periods. A block that is not full at the end does not count).
   A frame counts if `from <= clock <= to`, with the clock and the state after that frame.
 
 Reasons: `Start`, `Missed`, `RaiseTrial`, `RaiseFailed`, `NotPixelBound`, `Retest`, `Restored`, `Reset`, `ExtraStepOff`.

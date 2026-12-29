@@ -967,16 +967,17 @@ if (autoScale.frame({nowSeconds, displayPeriodMs})) {
 
 - Two measuring windows over 1.12x the period lower the scale, by more for a larger miss. A raise is a trial that is
   taken back when it misses frames, with a growing wait before the next.
-- Lowering must pay: when the interval does not get shorter, pixels are not the limit, so the scale climbs back
-  step by step, to 1 or to a step that costs something, alone or added up (`Reason::NotPixelBound`), and stays there until the interval gets clearly worse, the
-  frames have been on time for a while (the limit is gone; 2 s, longer when it keeps coming back), or `reset()`.
-- Where frames still miss at a scale below 1, one step up is tried after 10 s, and then ever more rarely. If that is
-  no slower, the scale climbs on.
+- By default a miss always lowers, down to the floor (and the extra step). Where the number of pixels is not what makes
+  the frames late, such as a display that delivers every second refresh, it ends there and stays there for nothing.
+- `config.judgeLowering = true` tries to notice that and go back up. **Experimental, not for shipping defaults:** it has only
+  been tested on simulated devices, and reviews kept finding devices on which it left frames missing that a lower scale
+  would have saved. It stays off until there are measurements from real devices.
 - Call `reset()` for new content (it keeps the scale), and `pause()` while something other than the drawing decides the
   frame rate: loads, a covered or backgrounded window, the first frames after a resume, a 2D/3D switch, a refresh-rate change.
 - Call `loaded(now)` instead of `reset()` when content has just finished loading: frames can be slow for many seconds
   while the GPU speeds up, so for 30 s raises come sooner and nothing is remembered.
-- Remember `stateToSave()`, and only when its `held` is true: the last state that was on time for 30 s, or one that misses frames but was confirmed by two such tests. `held` can become false again: only store the state while it is true. Never save `scale()`, which can be a passing one.
+- Remember `stateToSave()`, and only while its `held` is true: the last state that was on time for 30 s, or the lowest one
+  after 30 s there. `held` can become false again. Never save `scale()`, which can be a passing one.
 
 The header has the exact rules. The tests are JSON cases that ports to other languages run too:
 [`tests/auto_render_scale/`](tests/auto_render_scale/README.md).

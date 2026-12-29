@@ -9,3 +9,10 @@ target_compile_definitions(auto_render_scale_test PRIVATE
 set_target_properties(auto_render_scale_test PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME displayxr_auto_render_scale_test COMMAND auto_render_scale_test)
+
+# Without judgeLowering it has to behave exactly like the controller it comes from.
+add_executable(auto_render_scale_reference_test auto_render_scale_reference_test.cpp gs_adaptive_scale.cpp)
+target_link_libraries(auto_render_scale_reference_test PRIVATE displayxr::auto_render_scale)
+set_target_properties(auto_render_scale_reference_test PROPERTIES
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+add_test(NAME displayxr_auto_render_scale_reference_test COMMAND auto_render_scale_reference_test)

@@ -21,6 +21,14 @@
  * allowExtraStep(false) that took the extra step away, returns true too, so
  * that the app takes over the scale it starts from.
  *
+ * TWO MODES. By default (Config::judgeLowering = false) missed frames always lower the scale,
+ * down to the last step, and only a raise that holds brings it up again. This is the
+ * controller this class comes from, step for step; a test compares the two. Its price: where
+ * the number of pixels is not what makes the frames late (a display that delivers every
+ * second refresh, a slow decoder), it ends at the last step and stays there for nothing.
+ * judgeLowering = true tries to find that out and go back up. It is EXPERIMENTAL: see the
+ * end of this text. Do not make it the default of anything that ships.
+ *
  * MEASURING
  *   - The mean frame interval over a window of 30 frames (or half a second, at least 6
  *     frames, on a slow device), against the display period. Above targetRatio (1.12)
@@ -35,7 +43,7 @@
  *
  * LOWERING. Two misses in a row lower the scale. The cost is taken as proportional to
  * scale squared, so a large miss takes a large step: to scale / sqrt(interval / period -
- * 0.5), rounded down to a step, and at least one step.
+ * 0.5), rounded down to a step, and at least one step. At the last step nothing more happens.
  *
  * THE EXTRA STEP. Where the cost is not mainly in the number of pixels, fewer pixels
  * may not be enough. An app that has one more way to save (a simpler effect, a limit
@@ -49,6 +57,59 @@
  * the extra step off last.
  * THE LAST STEP, below, is the floor, plus the extra step if there is one.
  *
+ * RAISING. Vsync hides how much time is left over, so a raise is a trial.
+ *   - After a wait on time, minWaitS (4 s) at first, the scale goes one step up.
+ *   - Probation: one miss in the first 2 s takes it back at once (Reason::RaiseFailed).
+ *   - Late failure: when two misses in a row lower the scale within 60 s of a raise that
+ *     had held, that raise counts as failed as well.
+ *   - A failed raise doubles the wait, up to maxWaitS (60 s). When the next raise starts
+ *     after one that has held, the wait is halved, but not to less than minWaitS.
+ *   - The step is 0.10. After a failed raise it is 0.05, until the wait is back at
+ *     minWaitS.
+ * The GPU time is no input, on purpose: a GPU that is not busy lowers its clock, so its
+ * times sit near the period at any scale and say nothing about the room left.
+ *
+ * A NEW SCENE (reset()) KEEPS the scale, starts the wait over and judges afresh. Going back
+ * to 1 would show a slower GPU's user a sharp, stuttering second at every scene; from the
+ * kept scale a lighter scene climbs in a few small steps instead.
+ *
+ * AFTER A LOAD the frames can be slow for many seconds while the GPU speeds up. loaded()
+ * is reset() for that moment. For afterLoadS (30 s) after it, misses lower the scale at
+ * once, as always, but
+ *   - afterLoadWaitS (2 s) takes the place of minWaitS: it is the shortest wait before
+ *     every raise. A raise that fails still doubles the wait (2, 4, 8 s...). When the time
+ *     is over, the wait is counted from minWaitS again, with the same number of doublings;
+ *   - a raise that fails does not make the raise step smaller: the cost is expected to
+ *     fall, so the step stays 0.10;
+ *   - nothing from that time is remembered.
+ *
+ * WHAT TO REMEMBER. The scale of the moment can be a passing one, so the controller says
+ * what to save: stateToSave() is the last state that was on time for rememberAfterS (30 s)
+ * without a miss or a change. Time within afterLoadS of a load does not count.
+ * Until a state has held like that it is the one the controller started from, with
+ * held = false: then leave what is stored, and its age, as they are.
+ * The last step is remembered after rememberAfterS there also when it misses frames: a
+ * device that is too slow at any scale would otherwise start at full scale, and stutter,
+ * every time. (With judgeLowering there is more to it, see below.)
+ *
+ * WHEN THE APP MUST CALL pause(), because something other than the drawing decides the
+ * frame rate:
+ *   - while content loads (every frame of it);
+ *   - while the window is covered, minimized or in the background;
+ *   - at the first frames after a resume;
+ *   - at a 2D/3D switch;
+ *   - when the display's refresh rate changes.
+ *
+ * ---------------------------------------------------------------------------------------
+ * EXPERIMENTAL: Config::judgeLowering = true
+ *
+ * Everything from here on applies only then. The rules were made and tested on simulated
+ * devices only. Three reviews each found devices on which they went wrong: content that
+ * would fit at a lower scale was left missing frames. Not for shipping defaults until
+ * there are measurements from real devices. Known to be weak: a reset() every few seconds
+ * makes the scale move several times per scene; an uneven frame rate or whole-refresh
+ * vsync can end a climb above its budget; slow spells that keep coming back.
+ *
  * LOWERING MUST PAY. If fewer pixels do not shorten the frame interval, pixels are not
  * the limit (the CPU, a decoder, a display paced at half rate), and a low scale only
  * costs sharpness. Where lowering begins, its scale s0 and interval t0 are kept, and
@@ -56,22 +117,26 @@
  *     sp = s0 * sqrt(1 / (t0 / period)), rounded down to a step
  *
  * is the scale at which the frame should fit, by the same cost model. Each step is
- * measured when two windows in a row still miss there (t = the mean of the two), and
- * its gain is taken against the step before it. Lowering does not pay when
- *   - stepsWithoutGain (3) steps in a row, at or below sp, each gained less than
- *     gainThreshold (7 %). Steps ABOVE sp are not judged: with vsync the interval can
- *     move in whole periods, so "no gain yet" is normal on a device that will fit
+ * measured when two windows in a row still miss there (t = the mean of the two).
+ * Lowering does not pay when
+ *   - stepsWithoutGain (3) steps in a row, at or below sp, TOGETHER gained less than
+ *     gainThreshold (7 %); after every 3 the count starts again. Steps ABOVE sp are
+ *     not judged: with vsync the interval can move in whole periods, so "no gain yet" is normal on a device that will fit
  *     lower down; or
  *   - the last step is reached and the total gain against t0 is less than gainThreshold.
  *     If sp (before rounding) is below the floor, only this one decides.
+ * In the afterLoadS after a load nothing is judged: the frames get faster by themselves.
  * Lowering is over when the frames have been on time for onTimeS (2 s). Until then a miss
  * belongs to the lowering that is under way; after that it is a new start (new s0, t0).
  *
  * NOT PIXEL-BOUND. When lowering does not pay, the scale climbs back up (below), and the
  * longest of t0 and the intervals measured since that verdict becomes ta, the interval to
- * live with. Lowering is NOT retried on a timer, since each try is a visible loss of
- * sharpness that buys nothing. It starts again when two windows in a row are more than
- * worseBy (20 %) longer than ta, or once this state has ended. It ends
+ * live with. Lowering starts again when two windows in a row are more than worseBy (20 %)
+ * longer than ta, or once this state has ended. It is also tried again, from scratch, when
+ * misses have been accepted at one scale for lowerAgainS (30 s): the verdict can be wrong, or
+ * the content another. Each try is a visible loss of sharpness for a few seconds, so
+ * the wait doubles every time, up to retestMaxS, and starts over with the re-tests' (below).
+ * The state ends
  *   - when the frames have been on time for onTimeS (2 s) without a miss: the limit is gone.
  *     From the second such verdict on it takes onTimeAgainS (10 s), doubled by every
  *     further one, up to maxWaitS, so that a limit that comes and goes does not make the
@@ -104,8 +169,8 @@
  *     ends: back to the last state that was kept (Reason::RaiseFailed).
  *
  * THE RE-TEST. A slow spell at the wrong moment (t0 was measured in it) looks like
- * lowering that pays, or like a step that costs something. So wherever the scale rests
- * below 1 (or with the extra step on) and frames still miss, at the last step or where a
+ * lowering that pays, or like a step that costs something. So, except in the
+ * afterLoadS after a load, wherever the scale rests below 1 (or with the extra step on) and frames still miss, at the last step or where a
  * climb ended, it is tested from time to time: retestAfterS (10 s) after it got there, two
  * misses in a row start a climb (Reason::Retest). Its first step is judged by the mean of
  * two windows. That stutters less than a jump on a device that really is slow.
@@ -120,55 +185,15 @@
  *     over. So does new lowering, but the wait only if the frames had been on time for
  *     onTimeAgainS in one piece.
  *
- * RAISING. Vsync hides how much time is left over, so a raise is a trial.
- *   - After a wait on time, minWaitS (4 s) at first, the scale goes one step up.
- *   - Probation: one miss in the first 2 s takes it back at once (Reason::RaiseFailed).
- *   - Late failure: when two misses in a row lower the scale within 60 s of a raise that
- *     had held, that raise counts as failed as well.
- *   - A failed raise doubles the wait, up to maxWaitS (60 s). When the next raise starts
- *     after one that has held, the wait is halved, but not to less than minWaitS.
- *   - The step is 0.10. After a failed raise it is 0.05, until the wait is back at
- *     minWaitS.
- * The GPU time is no input, on purpose: a GPU that is not busy lowers its clock, so its
- * times sit near the period at any scale and say nothing about the room left.
+ * WHAT TO REMEMBER, with judging. A state that misses frames counts only once the re-tests
+ * have confirmed it, and rememberAfterS after the last of them. That also holds for a
+ * state that was restored: until it is confirmed it keeps its old age. When a later re-test
+ * says that it is not worth being there, held becomes false again.
  *
- * A NEW SCENE (reset()) KEEPS the scale, starts the wait over and judges afresh. Going back
- * to 1 would show a slower GPU's user a sharp, stuttering second at every scene; from the
- * kept scale a lighter scene climbs in a few small steps instead. A reset in the
- * middle of lowering or of a climb does no harm: the way up is the climb, which does
- * not depend on where lowering began.
- *
- * AFTER A LOAD the frames can be slow for many seconds while the GPU speeds up. loaded()
- * is reset() for that moment. For afterLoadS (30 s) after it, misses lower the scale at
- * once, as always, but
- *   - afterLoadWaitS (2 s) takes the place of minWaitS: it is the shortest wait before
- *     every raise. A raise that fails still doubles the wait (2, 4, 8 s...). When the time
- *     is over, the wait is counted from minWaitS again, with the same number of doublings;
- *   - a raise that fails does not make the raise step smaller: the cost is expected to
- *     fall, so the step stays 0.10;
- *   - nothing from that time is remembered.
- *
- * WHAT TO REMEMBER. The scale of the moment can be a passing one, so the controller says
- * what to save: stateToSave() is the last state that was on time for rememberAfterS (30 s)
- * without a miss or a change. Time within afterLoadS of a load does not count.
- * Until a state has held like that it is the one the controller started from, with
- * held = false: then leave what is stored, and its age, as they are.
- * A state that misses frames can be remembered too, because a device that is too slow at
- * any scale would otherwise start at full scale, and stutter, every time. But only once
- * the re-tests have confirmed it, and rememberAfterS after the last of them. That also
- * holds for a state that was restored: until it is confirmed it keeps its old age. When a
- * later re-test says that it is not worth being there, held becomes false again.
- *
- * WHEN THE APP MUST CALL pause(), because something other than the drawing decides the
- * frame rate:
- *   - while content loads (every frame of it);
- *   - while the window is covered, minimized or in the background;
- *   - at the first frames after a resume;
- *   - at a 2D/3D switch;
- *   - when the display's refresh rate changes.
+ * ---------------------------------------------------------------------------------------
  *
  * tests/auto_render_scale/ holds the behaviour as JSON cases (simulated devices) for
- * this class and for ports to other languages.
+ * this class and for ports to other languages, and the comparison with the original.
  */
 
 #pragma once
@@ -178,19 +203,14 @@
 namespace dxr {
 
 struct AutoRenderScaleConfig {
+    //! EXPERIMENTAL when true; leave it false in anything that ships. False: a miss always
+    //! lowers. True: lowering is also judged (verdicts, climbs, re-tests).
+    bool judgeLowering = false;
     double floor = 0.5;              //!< the lowest scale
     double startScale = 1.0;         //!< without a remembered state
     bool extraStep = false;          //!< the app has an extra step to offer
     bool extraStepFirst = false;     //!< it comes before the scale steps, not after them
     double targetRatio = 1.12;       //!< x the period: above it frames are being missed
-    double gainThreshold = 0.07;     //!< a step that shortens the interval by less gained nothing
-    int stepsWithoutGain = 3;        //!< so many in a row: pixels are not the limit
-    double worseBy = 0.20;           //!< then lower again only when the interval grew by this
-    double onTimeS = 2.0;            //!< on time this long: lowering, or "not pixel-bound" (the first time), is over
-    double climbBudget = 0.10;       //!< all steps of a way up together may cost this much
-    double onTimeAgainS = 10.0;      //!< the same for "not pixel-bound" from its second time in a run on
-    double retestAfterS = 10.0;      //!< at rest below 1 and still missing: is it worth being there?
-    double retestMaxS = 600.0;       //!< the wait doubles after every one that said yes, up to this
     double minWaitS = 4.0;           //!< on target before a raise...
     double maxWaitS = 60.0;          //!< ...doubling up to this
     double rememberAfterS = 30.0;    //!< on time (or at the last step) this long: worth remembering
@@ -198,6 +218,16 @@ struct AutoRenderScaleConfig {
     double afterLoadWaitS = 2.0;     //!< takes the place of minWaitS in that time
     double minPeriodMs = 16.6;       //!< a shorter display period counts as this; 0 = off
     double stateExpiryS = 86400.0;   //!< an older remembered state is ignored
+    // Only with judgeLowering:
+    double gainThreshold = 0.07;     //!< a step that shortens the interval by less gained nothing
+    int stepsWithoutGain = 3;        //!< so many in a row: pixels are not the limit
+    double worseBy = 0.20;           //!< then lower again only when the interval grew by this
+    double onTimeS = 2.0;            //!< on time this long: lowering, or "not pixel-bound" (the first time), is over
+    double climbBudget = 0.10;       //!< all steps of a way up together may cost this much
+    double onTimeAgainS = 10.0;      //!< the same for "not pixel-bound" from its second time in a run on
+    double lowerAgainS = 30.0;       //!< misses accepted this long: lower once more; the wait doubles up to retestMaxS
+    double retestAfterS = 10.0;      //!< at rest below 1 and still missing: is it worth being there?
+    double retestMaxS = 600.0;       //!< the wait doubles after every one that said yes, up to this
 };
 
 class AutoRenderScale {
@@ -287,6 +317,7 @@ private:
 
     double scaleOf(int idx) const;
     int indexOf(double scale) const;
+    bool judges() const { return cfg_.judgeLowering; }
     bool atLastStep() const { return at_.idx <= floorIdx_ && (at_.extra || !extraAllowed_); }
 
     bool measure(const Frame& f);
@@ -301,6 +332,7 @@ private:
     bool startClimb(double ms, Reason reason);
     bool endClimb(double ms);
     bool retestDue() const;
+    bool lowerAgainDue();
     void forgetTests();
     double longMs() const;
     bool costs(double ms, double fromMs, double startMs) const;
@@ -344,8 +376,9 @@ private:
     bool decided_ = false;      // the last step was reached, and it was worth it
     double startMs_ = 0.0;      // t0
     double fitScale_ = 1.0;     // sp, before rounding
+    double blockMs_ = 0.0;      // the interval where the steps being counted began
     double stepMs_ = 0.0;       // the interval at the step before
-    int noGain_ = 0;            // steps in a row without a gain
+    int noGain_ = 0;            // steps counted: judged together when there are stepsWithoutGain
     double restS_ = 0.0;        // at this state, on time or not
     int agreed_ = 0;            // re-tests in a row that say it is worth being here
     double retestWaitS_ = 10.0;
@@ -361,6 +394,8 @@ private:
     bool spentDue_ = false;     // ...which is measured there
     static constexpr int kLongWindows = 8;
     double recentMs_[kLongWindows] = {};  // the last windows at this state
+    double lowerAgainWaitS_ = 30.0;
+    bool again_ = false;        // this lowering is such a try
     int recent_ = 0;            // so many since it got here
     bool notPixelBound_ = false;
     double limitGoneS_ = 2.0;   // on time this long ends it...

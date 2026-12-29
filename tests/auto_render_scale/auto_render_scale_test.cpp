@@ -209,7 +209,8 @@ struct Device {
 dxr::AutoRenderScaleConfig ReadConfig(const Json& j)
 {
     j.only({"floor", "startScale", "extraStep", "extraStepFirst", "targetRatio", "gainThreshold", "stepsWithoutGain",
-            "worseBy", "onTimeS", "onTimeAgainS", "retestAfterS", "retestMaxS", "climbBudget", "rememberAfterS", "afterLoadS", "afterLoadWaitS", "minWaitS", "maxWaitS", "minPeriodMs", "stateExpiryS"});
+            "worseBy", "onTimeS", "onTimeAgainS", "retestAfterS", "retestMaxS", "judgeLowering", "lowerAgainS", "climbBudget",
+            "rememberAfterS", "afterLoadS", "afterLoadWaitS", "minWaitS", "maxWaitS", "minPeriodMs", "stateExpiryS"});
     dxr::AutoRenderScaleConfig c;
     const auto num = [&](const char* key, double& out) {
         if (const Json* v = j.find(key)) out = v->num();
@@ -223,6 +224,7 @@ dxr::AutoRenderScaleConfig ReadConfig(const Json& j)
     num("onTimeAgainS", c.onTimeAgainS);
     num("retestAfterS", c.retestAfterS);
     num("retestMaxS", c.retestMaxS);
+    num("lowerAgainS", c.lowerAgainS);
     num("climbBudget", c.climbBudget);
     num("rememberAfterS", c.rememberAfterS);
     num("afterLoadS", c.afterLoadS);
@@ -232,6 +234,7 @@ dxr::AutoRenderScaleConfig ReadConfig(const Json& j)
     num("minPeriodMs", c.minPeriodMs);
     num("stateExpiryS", c.stateExpiryS);
     if (const Json* v = j.find("stepsWithoutGain")) c.stepsWithoutGain = static_cast<int>(v->num());
+    if (const Json* v = j.find("judgeLowering")) c.judgeLowering = v->flag();
     if (const Json* v = j.find("extraStep")) c.extraStep = v->flag();
     if (const Json* v = j.find("extraStepFirst")) c.extraStepFirst = v->flag();
     return c;
@@ -245,6 +248,7 @@ struct Sample {
     bool changed;
     dxr::AutoRenderScale::Reason reason;
     double rememberedScale;
+    double periods;  // the interval, in display periods
 };
 
 struct Event {
@@ -307,7 +311,7 @@ struct Case {
             std::printf("    %10.4f  %.3f -> %.3f%s  %s  (%.2f ms)\n", clock, before, scale(),
                         ctl.extraStep() ? " + extra" : "", dxr::AutoRenderScale::reasonName(last.reason),
                         ctl.intervalMs());
-        samples.push_back({clock, scale(), ctl.extraStep(), changed, last.reason, rounded(ctl.stateToSave().scale)});
+        samples.push_back({clock, scale(), ctl.extraStep(), changed, last.reason, rounded(ctl.stateToSave().scale), intervalMs / periodMs});
     }
 
     void deviceFrame()
@@ -414,7 +418,7 @@ struct Case {
 
     void checkWindow(const Json& c)
     {
-        c.only({"from", "to", "scale", "extraStep", "changes", "reasons", "remembered"});
+        c.only({"from", "to", "scale", "extraStep", "changes", "reasons", "remembered", "missing"});
         if (c.object.size() < 3) throw std::runtime_error("a check that checks nothing");
         const double from = c.at("from").num();
         const double to = c.at("to").num();
@@ -423,8 +427,16 @@ struct Case {
         std::map<std::string, int> reasons;
         double lo = 1e9, hi = -1e9, savedLo = 1e9, savedHi = -1e9;
         bool extraAlways = true, extraNever = true;
+        double allPeriods = 0.0, missedPeriods = 0.0, blockPeriods = 0.0;
+        int blockFrames = 0;
         for (const Sample& s : samples) {
             if (s.t < from || s.t > to) continue;
+            blockPeriods += s.periods;
+            if (++blockFrames >= 6 && blockPeriods >= 30.0) {
+                allPeriods += blockPeriods;
+                if (blockPeriods > 1.12 * blockFrames) missedPeriods += blockPeriods;
+                blockPeriods = blockFrames = 0;
+            }
             lo = std::min(lo, s.scale);
             hi = std::max(hi, s.scale);
             savedLo = std::min(savedLo, s.rememberedScale);
@@ -444,6 +456,10 @@ struct Case {
             const Json& r = v->at("scale");
             check(within(savedLo, r, 1e-4) && within(savedHi, r, 1e-4),
                   in + "remembered " + fmt(savedLo) + " to " + fmt(savedHi) + " not in " + range(r));
+        }
+        if (const Json* v = c.find("missing")) {
+            const double share = allPeriods > 0.0 ? missedPeriods / allPeriods : 0.0;
+            check(within(share, *v, 0.0), in + "missing frames " + fmt(share) + " of the time, not " + range(*v));
         }
         if (const Json* v = c.find("extraStep")) check(v->flag() ? extraAlways : extraNever, in + "extraStep");
         if (const Json* v = c.find("reasons")) {
@@ -540,6 +556,9 @@ int UnitTests()
 {
     int failed = 0;
     const double ok = 1000.0 / 60.0;
+    dxr::AutoRenderScaleConfig judged;
+    judged.judgeLowering = true;
+    judged.lowerAgainS = 1e9;
     {
         dxr::AutoRenderScaleConfig c;
         c.startScale = 0.6;
@@ -566,7 +585,7 @@ int UnitTests()
     }
     {
         // The device gets slower just when a re-test begins, and is so for a while after it, twice.
-        Player p;
+        Player p(judged);
         p.frames(16, 70.0);
         bool tested = true;
         for (int i = 0; i < 2; i++) {
@@ -580,7 +599,7 @@ int UnitTests()
     }
     {
         // A reset in the middle of the climb: 1 is still where it has to go.
-        Player p;
+        Player p(judged);
         p.frames(16, 70.0);
         const bool climbing = p.until(Ctl::Reason::NotPixelBound, 33.5) && p.ctl.scale() < 1.0f;
         p.ctl.reset();
@@ -589,7 +608,7 @@ int UnitTests()
     }
     {
         // Slow until the re-test, then a device that fits at 0.7.
-        Player p;
+        Player p(judged);
         const bool tested = p.until(Ctl::Reason::Missed, 60.0) && p.until(Ctl::Reason::Retest, 45.0);
         for (int i = 0; i < 4000; i++) {
             const double s = static_cast<double>(p.ctl.scale());
@@ -684,6 +703,7 @@ int main(int argc, char** argv)
             const std::string& name = j.at("name").str();
             std::vector<std::string> failures;
             try {
+                j.at("config").at("judgeLowering").flag();  // every case says which mode it is for
                 Case c(j, trace);
                 c.run();
                 checks += c.checks;
