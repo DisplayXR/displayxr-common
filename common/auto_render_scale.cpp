@@ -29,7 +29,6 @@ AutoRenderScale::AutoRenderScale(const Config& config) : cfg_(config)
     floorIdx_ = static_cast<int>(std::floor(cfg_.floor * kStepsPerUnit + 1e-4));
     extraAllowed_ = cfg_.extraStep;
     at_.idx = indexOf(cfg_.startScale);
-    waitS_ = cfg_.minWaitS;
     saved_ = {scale(), false, false};
     setLast(at_.idx, Reason::Start);
 }
@@ -78,7 +77,7 @@ void AutoRenderScale::reset()
     clearWindow();
     stableS_ = 0.0;
     heldS_ = 0.0;
-    waitS_ = cfg_.minWaitS;
+    waitFactor_ = 1.0;
     coarse_ = true;
     trial_ = false;
     raised_ = false;
@@ -92,7 +91,6 @@ void AutoRenderScale::loaded(double nowS)
 {
     reset();
     loadUntilS_ = nowS + cfg_.afterLoadS;
-    loadWait_ = true;
 }
 
 bool AutoRenderScale::restore(float scale, bool extraStep, double ageSeconds)
@@ -135,8 +133,9 @@ bool AutoRenderScale::moveTo(State to, Reason reason)
 
 void AutoRenderScale::raiseFailed()
 {
-    waitS_ = (std::min)(cfg_.maxWaitS, waitS_ * 2.0);
-    coarse_ = false;
+    const double most = cfg_.minWaitS > 0.0 ? (std::max)(1.0, cfg_.maxWaitS / cfg_.minWaitS) : 1.0;
+    waitFactor_ = (std::min)(most, waitFactor_ * 2.0);
+    if (!afterLoad()) coarse_ = false;  // after a load the cost is expected to fall
     trial_ = false;
     raised_ = false;
 }
@@ -222,10 +221,6 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
             decided_ = true;
             return false;
         }
-        if (loadWait_ && lastS_ < loadUntilS_) {
-            waitS_ = cfg_.afterLoadWaitS;
-            loadWait_ = false;
-        }
         return lower(ratio);
     }
     badWindows_ = 0;
@@ -274,7 +269,8 @@ bool AutoRenderScale::lower(double ratio)
 
 bool AutoRenderScale::raise()
 {
-    if ((at_.idx >= kMaxIdx && !at_.extra) || stableS_ < waitS_) return false;
+    const double waitS = waitFactor_ * (afterLoad() ? cfg_.afterLoadWaitS : cfg_.minWaitS);
+    if ((at_.idx >= kMaxIdx && !at_.extra) || stableS_ < waitS) return false;
     lowering_ = false;
     State to = at_;
     // The way back up: the last thing that came on goes first, one thing at a time.
@@ -283,8 +279,8 @@ bool AutoRenderScale::raise()
     else
         to.idx = (std::min)(kMaxIdx, at_.idx + (coarse_ ? 2 : 1));
     if (raised_) {  // the raise before this one held
-        waitS_ = (std::max)(cfg_.minWaitS, waitS_ * 0.5);
-        if (waitS_ <= cfg_.minWaitS) coarse_ = true;
+        waitFactor_ = (std::max)(1.0, waitFactor_ * 0.5);
+        if (waitFactor_ <= 1.0) coarse_ = true;
     }
     trial_ = true;
     trialS_ = 0.0;

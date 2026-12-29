@@ -564,13 +564,26 @@
       ]
     },
     {
-      "name": "slower after a load: the first raise comes too early, and it still recovers",
+      "name": "slower after a load: the first raise comes too early, and it is still back at 1 soon",
       "device": { "pixels": 0.8, "ramp": { "extra": 2, "forS": 12 } },
       "events": [{ "t": 5, "load": true }],
       "checks": [
-        { "t": 32, "scale": [1, 1] },
+        { "t": 22, "scale": [1, 1] },
         { "from": 5, "to": 120, "reasons": { "NotPixelBound": [0, 0] } },
         { "from": 0, "to": 120, "remembered": { "scale": [1, 1] } }
+      ]
+    },
+    {
+      "name": "a light scene after a load climbs quickly from the scale that was kept, also after a reset",
+      "device": { "pixels": 0.4 },
+      "events": [
+        { "t": 0, "restore": { "scale": 0.6, "extraStep": false, "ageS": 60 } },
+        { "t": 1, "load": true },
+        { "t": 1.5, "reset": true }
+      ],
+      "checks": [
+        { "t": 1.6, "scale": [0.6, 0.6] },
+        { "t": 14, "scale": [1, 1], "remembered": { "scale": [0.6, 0.6], "held": false } }
       ]
     },
     {

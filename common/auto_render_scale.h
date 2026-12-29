@@ -84,10 +84,11 @@
  * AFTER A LOAD the frames can be slow for many seconds while the GPU speeds up. loaded()
  * is reset() for that moment. For afterLoadS (30 s) after it, misses lower the scale at
  * once, as always, but
- *   - the first lowering in that time sets the wait before a raise to afterLoadWaitS
- *     (2 s), whatever it was before. From there it changes as always: a raise that fails
- *     doubles it, and when the raise after one that held starts, it is halved but not to
- *     less than minWaitS (so two raises in a row can come after 2 s each);
+ *   - afterLoadWaitS (2 s) takes the place of minWaitS: it is the shortest wait before
+ *     every raise. A raise that fails still doubles the wait (2, 4, 8 s...). When the time
+ *     is over, the wait is counted from minWaitS again, with the same number of doublings;
+ *   - a raise that fails does not make the raise step smaller: the cost is expected to
+ *     fall, so the step stays 0.10;
  *   - nothing from that time is remembered.
  *
  * WHAT TO REMEMBER. The scale of the moment can be a passing one, so the controller says
@@ -127,7 +128,7 @@ struct AutoRenderScaleConfig {
     double maxWaitS = 60.0;          //!< ...doubling up to this
     double rememberAfterS = 30.0;    //!< on time this long at one state: worth remembering
     double afterLoadS = 30.0;        //!< how long loaded() has an effect
-    double afterLoadWaitS = 2.0;     //!< the wait before a raise, from the first lowering in that time
+    double afterLoadWaitS = 2.0;     //!< takes the place of minWaitS in that time
     double minPeriodMs = 16.6;       //!< a shorter display period counts as this; 0 = off
     double stateExpiryS = 86400.0;   //!< an older remembered state is ignored
 };
@@ -221,6 +222,7 @@ private:
     void onTime(double seconds);
     bool loweringPays(double ms);
     bool raise();
+    bool afterLoad() const { return lastS_ < loadUntilS_; }
     void raiseFailed();
     bool moveTo(State to, Reason reason);
     void setLast(int fromIdx, Reason reason);
@@ -250,7 +252,6 @@ private:
     SavedState saved_;
     double heldS_ = 0.0;        // on time at this state, not counting the time after a load
     double loadUntilS_ = -1.0;
-    bool loadWait_ = false;     // the first lowering after the load sets the short wait
 
     // Lowering
     bool lowering_ = false;     // since start_, and not on time for onTimeS yet
@@ -264,7 +265,7 @@ private:
     double acceptedMs_ = 0.0;   // ...and the interval that is accepted then
 
     // Raising
-    double waitS_ = 4.0;
+    double waitFactor_ = 1.0;   // the wait, in units of minWaitS (afterLoadWaitS after a load)
     bool coarse_ = true;        // nothing has failed: raise by 0.10
     bool trial_ = false;        // the last raise is still on probation
     double trialS_ = 0.0;

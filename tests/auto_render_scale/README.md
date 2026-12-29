@@ -21,9 +21,10 @@ The header has all of them. These are easy to miss:
   belongs to the lowering that is under way.
 - What to remember comes from the controller (stateToSave()): the last state that was on time for `rememberAfterS`
   (30 s) without a missing window or a change. Until there is one, it is the state the controller started from, marked as not held.
-- loaded() is reset() plus a time of `afterLoadS` (30 s) that counts nothing towards remembering. The first lowering
-  in that time sets the wait before a raise to `afterLoadWaitS` (2 s), whatever it was. From there it changes as
-  always: a failed raise doubles it; when the raise after one that held starts, it is halved, but not to less than `minWaitS`.
+- loaded() is reset() plus a time of `afterLoadS` (30 s) that counts nothing towards remembering. In that
+  time `afterLoadWaitS` (2 s) takes the place of `minWaitS` as the shortest wait before every raise, and a raise that
+  fails doubles the wait but leaves the raise step at 0.10. When the time is over, the wait is counted from `minWaitS`
+  again, with the same number of doublings. A reset() or restore() in that time does not end it.
 
 ## The file
 
