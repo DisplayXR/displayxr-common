@@ -4,7 +4,9 @@
  * @file
  * @brief  dxr::AutoRenderScale against the simulated devices of
  *         auto_render_scale_cases.json. The format and the loop are in README.md;
- *         a port in another language runs the same file. CPU only; exit 0 = pass.
+ *         a port in another language runs the same file. What the cases cannot say
+ *         (it depends on the exact steps, or on the C++ interface) is in UnitTests()
+ *         and BadFileTests(). CPU only; exit 0 = pass.
  *
  *     auto_render_scale_test [cases.json] [--trace]    (--trace prints every change)
  */
@@ -207,7 +209,7 @@ struct Device {
 dxr::AutoRenderScaleConfig ReadConfig(const Json& j)
 {
     j.only({"floor", "startScale", "extraStep", "extraStepFirst", "targetRatio", "gainThreshold", "stepsWithoutGain",
-            "worseBy", "onTimeS", "rememberAfterS", "afterLoadS", "afterLoadWaitS", "minWaitS", "maxWaitS", "minPeriodMs", "stateExpiryS"});
+            "worseBy", "onTimeS", "onTimeAgainS", "retestAfterS", "rememberAfterS", "afterLoadS", "afterLoadWaitS", "minWaitS", "maxWaitS", "minPeriodMs", "stateExpiryS"});
     dxr::AutoRenderScaleConfig c;
     const auto num = [&](const char* key, double& out) {
         if (const Json* v = j.find(key)) out = v->num();
@@ -218,6 +220,8 @@ dxr::AutoRenderScaleConfig ReadConfig(const Json& j)
     num("gainThreshold", c.gainThreshold);
     num("worseBy", c.worseBy);
     num("onTimeS", c.onTimeS);
+    num("onTimeAgainS", c.onTimeAgainS);
+    num("retestAfterS", c.retestAfterS);
     num("rememberAfterS", c.rememberAfterS);
     num("afterLoadS", c.afterLoadS);
     num("afterLoadWaitS", c.afterLoadWaitS);
@@ -255,6 +259,11 @@ struct Case {
     double debt = 0.0;     // render time not yet absorbed, in periods
     double boostedS = 0.0;
     double loadedAtS = -1.0;  // < 0: no load yet
+    // What an app knows that only listens to frame()
+    float appScale = 1.0f;
+    bool appExtra = false;
+    bool first = true;        // no frame() yet
+    bool tell = true;         // the next frame() has to return true
     std::vector<Sample> samples;
     std::vector<std::string> failures;
     int checks = 0;
@@ -280,13 +289,18 @@ struct Case {
         clock += intervalMs / 1000.0;
         const double before = scale();
         const bool extraBefore = ctl.extraStep();
-        const bool changed = ctl.frame({clock, periodMs});
+        const bool told = ctl.frame({clock, periodMs});
         const auto& last = ctl.lastChange();
-        if (changed != (before != scale() || extraBefore != ctl.extraStep()))
-            check(false, "frame() did not report a change correctly");
-        if (changed && (last.scale != ctl.scale() || last.extraStep != ctl.extraStep() ||
-                        std::fabs(static_cast<double>(last.previous) - before) > 1e-6))
-            check(false, "lastChange() does not match the change");
+        const bool changed = before != scale() || extraBefore != ctl.extraStep();
+        if (told != (changed || tell)) check(false, "frame() did not report a change correctly");
+        if (told) {
+            if (last.scale != ctl.scale() || last.extraStep != ctl.extraStep() || (!first && last.previous != appScale))
+                check(false, "lastChange() does not match the change");
+            appScale = last.scale;
+            appExtra = last.extraStep;
+        }
+        if (appScale != ctl.scale() || appExtra != ctl.extraStep()) check(false, "the app was not told about the state");
+        first = tell = false;
         if (changed && trace)
             std::printf("    %10.4f  %.3f -> %.3f%s  %s  (%.2f ms)\n", clock, before, scale(),
                         ctl.extraStep() ? " + extra" : "", dxr::AutoRenderScale::reasonName(last.reason),
@@ -318,23 +332,38 @@ struct Case {
         boostedS = high ? boostedS + intervalMs / 1000.0 : 0.0;
     }
 
-    void apply(const Json& e)
+    //! Also for the events that never come to run.
+    static void checkEvent(const Json& e)
     {
         e.only({"t", "everyS", "times", "device", "pause", "reset", "load", "restore", "allowExtraStep", "frames"});
+        if (e.object.size() <= 1u + (e.find("times") ? 2u : 0u)) throw std::runtime_error("an event without anything to do");
+        if (const Json* v = e.find("device")) Device().set(*v);
+        if (const Json* v = e.find("pause")) v->only({"forS"});
+        if (const Json* v = e.find("restore")) v->only({"scale", "extraStep", "ageS"});
+        if (const Json* v = e.find("frames")) v->only({"count", "intervalMs", "periodMs", "pauseS"});
+        for (const char* key : {"reset", "load", "allowExtraStep"})
+            if (const Json* v = e.find(key)) v->flag();
+    }
+
+    void apply(const Json& e)
+    {
         if (const Json* v = e.find("device")) dev.set(*v);
         if (const Json* v = e.find("pause")) ctl.pause(clock, v->at("forS").num());
-        if (e.find("reset")) ctl.reset();
-        if (e.find("load")) {
+        const auto on = [&](const char* key) { return e.find(key) && e.at(key).flag(); };
+        if (on("reset")) ctl.reset();
+        if (on("load")) {
             loadedAtS = clock;
             ctl.loaded(clock);
         }
-        if (const Json* v = e.find("allowExtraStep")) ctl.allowExtraStep(v->flag());
+        if (const Json* v = e.find("allowExtraStep")) {
+            tell |= ctl.extraStep() && !v->flag();
+            ctl.allowExtraStep(v->flag());
+        }
         if (const Json* v = e.find("restore")) {
-            v->only({"scale", "extraStep", "ageS"});
             ctl.restore(static_cast<float>(v->at("scale").num()), v->at("extraStep").flag(), v->at("ageS").num());
+            tell = true;
         }
         if (const Json* v = e.find("frames")) {
-            v->only({"count", "intervalMs", "periodMs", "pauseS"});
             const Json* period = v->find("periodMs");
             const Json* pause = v->find("pauseS");
             for (int i = 0; i < static_cast<int>(v->at("count").num()); i++) {
@@ -353,12 +382,15 @@ struct Case {
     }
     static bool within(double v, const Json& r, double tolerance)
     {
+        r.need(Json::Type::Array);
+        if (r.array.size() != 2) throw std::runtime_error("a range has two numbers");
         return v >= r.array.at(0).num() - tolerance && v <= r.array.at(1).num() + tolerance;
     }
 
     void checkPoint(const Json& c)
     {
         c.only({"t", "scale", "extraStep", "reason", "intervalMs", "remembered"});
+        if (c.object.size() < 2) throw std::runtime_error("a check that checks nothing");
         const std::string at = "at " + fmt(c.at("t").num()) + " s: ";
         if (const Json* v = c.find("scale")) check(within(scale(), *v, 1e-4), at + "scale " + fmt(scale()) + " not in " + range(*v));
         if (const Json* v = c.find("extraStep")) check(ctl.extraStep() == v->flag(), at + "extraStep");
@@ -381,6 +413,7 @@ struct Case {
     void checkWindow(const Json& c)
     {
         c.only({"from", "to", "scale", "extraStep", "changes", "reasons", "remembered"});
+        if (c.object.size() < 3) throw std::runtime_error("a check that checks nothing");
         const double from = c.at("from").num();
         const double to = c.at("to").num();
         const std::string in = fmt(from) + " to " + fmt(to) + " s: ";
@@ -411,7 +444,8 @@ struct Case {
                   in + "remembered " + fmt(savedLo) + " to " + fmt(savedHi) + " not in " + range(r));
         }
         if (const Json* v = c.find("extraStep")) check(v->flag() ? extraAlways : extraNever, in + "extraStep");
-        if (const Json* v = c.find("reasons"))
+        if (const Json* v = c.find("reasons")) {
+            v->need(Json::Type::Object);
             for (const auto& r : v->object) {
                 bool known = false;
                 for (int i = 0; i <= static_cast<int>(dxr::AutoRenderScale::Reason::ExtraStepOff); i++)
@@ -419,27 +453,34 @@ struct Case {
                 check(known, "unknown reason " + r.first);
                 check(within(reasons[r.first], r.second, 0.0), in + fmt(reasons[r.first]) + " x " + r.first + ", not " + range(r.second));
             }
+        }
     }
 
     void run()
     {
         std::vector<Event> events;
-        if (const Json* list = json.find("events"))
+        if (const Json* list = json.find("events")) {
+            list->need(Json::Type::Array);
             for (const Json& e : list->array) {
+                checkEvent(e);
                 const int times = e.find("times") ? static_cast<int>(e.at("times").num()) : 1;
                 for (int k = 0; k < times; k++)
                     events.push_back({e.at("t").num() + (k ? k * e.at("everyS").num() : 0.0), &e});
             }
+        }
         std::stable_sort(events.begin(), events.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
 
         std::vector<Event> points;
         double endS = 0.0;
+        json.at("checks").need(Json::Type::Array);
         for (const Json& c : json.at("checks").array) {
             if (c.find("t")) points.push_back({c.at("t").num(), &c});
             endS = std::max(endS, c.at(c.find("t") ? "t" : "to").num());
         }
         if (json.at("checks").array.empty()) throw std::runtime_error("no checks");
         std::stable_sort(points.begin(), points.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
+
+        if (!events.empty() && events.back().t > endS) throw std::runtime_error("an event after the end");
 
         std::size_t e = 0, p = 0;
         for (;;) {
@@ -458,6 +499,161 @@ struct Case {
             if (!c.find("t")) checkWindow(c);
     }
 };
+
+// ── What the cases cannot say ────────────────────────────────────────────────
+
+using Ctl = dxr::AutoRenderScale;
+
+int Expect(bool ok, const char* what)
+{
+    std::printf("%s  unit: %s\n", ok ? "ok  " : "FAIL", what);
+    return ok ? 0 : 1;
+}
+
+struct Player {
+    Ctl ctl;
+    double nowS = 0.0;
+    int failedRaises = 0;
+    explicit Player(const dxr::AutoRenderScaleConfig& c = {}) : ctl(c) {}
+    //! True if the last of them reported a change.
+    bool frames(int count, double ms)
+    {
+        bool told = false;
+        for (int i = 0; i < count; i++) {
+            nowS += ms / 1000.0;
+            told = ctl.frame({nowS, 1000.0 / 60.0});
+            failedRaises += told && ctl.lastChange().reason == Ctl::Reason::RaiseFailed;
+        }
+        return told;
+    }
+    bool until(Ctl::Reason reason, double ms)
+    {
+        for (int i = 0; i < 100000; i++)
+            if (frames(1, ms) && ctl.lastChange().reason == reason) return true;
+        return false;
+    }
+};
+
+int UnitTests()
+{
+    int failed = 0;
+    const double ok = 1000.0 / 60.0;
+    {
+        dxr::AutoRenderScaleConfig c;
+        c.startScale = 0.6;
+        Player p(c);
+        const bool told = p.frames(1, ok);
+        failed += Expect(told && p.ctl.lastChange().reason == Ctl::Reason::Start && p.ctl.lastChange().scale == 0.6f,
+                         "the first frame() reports the starting scale");
+        failed += Expect(!p.frames(1, ok), "and only the first");
+    }
+    {
+        Player p;
+        p.frames(100, ok);
+        p.ctl.restore(0.5f, false, 0.0);
+        p.ctl.reset();  // the app has not heard of the restored state yet
+        const bool told = p.frames(1, ok);
+        const auto& c = p.ctl.lastChange();
+        failed += Expect(told && c.reason == Ctl::Reason::Restored && c.scale == 0.5f && c.previous == 1.0f,
+                         "the first frame() after restore() reports it");
+    }
+    {
+        Player p;
+        p.ctl.pause(0.0, 5.0);
+        failed += Expect(p.frames(1, ok), "also during a pause");
+    }
+    {
+        // The device gets slower just when the re-test begins, and is so for a while after it.
+        Player p;
+        p.frames(16, 70.0);
+        const bool tested = p.until(Ctl::Reason::Retest, 33.5) && p.until(Ctl::Reason::RaiseFailed, 70.0);
+        p.frames(60, 70.0);
+        p.frames(3000, 33.5);
+        failed += Expect(tested && p.ctl.scale() == 1.0f, "a slow spell during the re-test does not confirm the last step");
+    }
+    {
+        // A reset in the middle of the climb: 1 is still where it has to go.
+        Player p;
+        p.frames(16, 70.0);
+        const bool climbing = p.until(Ctl::Reason::NotPixelBound, 33.5) && p.ctl.scale() < 1.0f;
+        p.ctl.reset();
+        p.frames(3000, 33.5);
+        failed += Expect(climbing && p.ctl.scale() == 1.0f, "a reset during the climb does not strand the scale");
+    }
+    {
+        // Slow until the re-test, then a device that fits at 0.7.
+        Player p;
+        const bool tested = p.until(Ctl::Reason::Missed, 60.0) && p.until(Ctl::Reason::Retest, 45.0);
+        for (int i = 0; i < 4000; i++) {
+            const double s = static_cast<double>(p.ctl.scale());
+            p.frames(1, ok * std::max(1.0, 2.04 * s * s));
+        }
+        failed += Expect(tested && p.ctl.scale() > 0.6f && p.ctl.scale() < 0.8f && !p.ctl.notPixelBound(),
+                         "the climb stops where frames that were on time are missed again");
+    }
+    {
+        // The zero point of the clock does not matter.
+        Player p;
+        p.nowS = -1000.0;
+        const bool lowered = p.until(Ctl::Reason::Missed, 40.0) && p.nowS < -990.0;
+        p.ctl.pause(p.nowS, 5.0);
+        const double pausedS = p.nowS;
+        p.frames(3000, ok);
+        failed += Expect(lowered && p.nowS < 0.0 && p.ctl.scale() == 1.0f && p.nowS - pausedS > 5.0, "a clock below zero");
+        p.ctl.loaded(p.nowS);
+        const double loadedS = p.nowS;
+        p.until(Ctl::Reason::Missed, 40.0);
+        const double lowS = p.nowS;
+        p.until(Ctl::Reason::RaiseTrial, ok);
+        failed += Expect(p.nowS < loadedS + 30.0 && p.nowS - lowS < 3.5, "and loaded() below zero");
+    }
+    {
+        // Frames that were already on their way when the scale changed.
+        Player p;
+        p.until(Ctl::Reason::Missed, 40.0);
+        const bool raised = p.until(Ctl::Reason::RaiseTrial, ok);
+        p.frames(4, 60.0);
+        p.frames(150, ok);
+        failed += Expect(raised && p.failedRaises == 0, "the first 4 frames after a change are not measured");
+        p.until(Ctl::Reason::RaiseTrial, ok);
+        p.frames(8, 60.0);
+        p.frames(150, ok);
+        failed += Expect(p.failedRaises == 1, "but the ones after them are");
+    }
+    return failed;
+}
+
+//! A mistake in a cases file must not pass.
+int BadFileTests()
+{
+    const auto runs = [](const std::string& rest) {
+        try {
+            const Json j = JsonReader("{\"name\":\"a\",\"device\":{}," + rest + "}").document();
+            Case c(j, false);
+            c.run();
+            return c.failures.empty();
+        } catch (const std::exception&) {
+            return false;
+        }
+    };
+    const std::string checks = "\"checks\":[{\"t\":1,\"scale\":[1,1]}]";
+    int failed = Expect(runs(checks), "a good case passes");
+    const std::pair<const char*, std::string> bad[] = {
+        {"events as an object", "\"events\":{\"t\":0,\"reset\":true}," + checks},
+        {"an event after the end", "\"events\":[{\"t\":9,\"reset\":true}]," + checks},
+        {"an unknown key in an event", "\"events\":[{\"t\":0,\"rest\":true}]," + checks},
+        {"an unknown key inside an event", "\"events\":[{\"t\":0,\"pause\":{\"forS\":1,\"x\":1}}]," + checks},
+        {"an event without anything to do", "\"events\":[{\"t\":0}]," + checks},
+        {"a check with only t", "\"checks\":[{\"t\":1}]"},
+        {"a check with only from and to", "\"checks\":[{\"from\":0,\"to\":1}]"},
+        {"reasons as an array", "\"checks\":[{\"from\":0,\"to\":1,\"reasons\":[1]}]"},
+        {"checks as an object", "\"checks\":{\"t\":1,\"scale\":[1,1]}"},
+        {"a range with one number", "\"checks\":[{\"t\":1,\"scale\":[1]}]"},
+        {"\"reset\": false resets", "\"events\":[{\"t\":0.5,\"reset\":false}],\"checks\":[{\"t\":1,\"reason\":\"Reset\"}]"},
+    };
+    for (const auto& b : bad) failed += Expect(!runs(b.second), (std::string("refused: ") + b.first).c_str());
+    return failed;
+}
 
 }  // namespace
 
@@ -495,6 +691,9 @@ int main(int argc, char** argv)
             for (const std::string& f : failures) std::printf("        %s\n", f.c_str());
         }
         if (cases == 0) throw std::runtime_error("no cases");
+        const int bad = UnitTests() + BadFileTests();
+        failedCases += bad;
+        failedChecks += bad;
     } catch (const std::exception& ex) {
         std::fprintf(stderr, "%s\n", ex.what());
         return 1;

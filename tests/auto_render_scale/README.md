@@ -13,26 +13,42 @@ may take other steps on the way.
 
 The header has all of them. These are easy to miss:
 
-- "Not pixel-bound" ends when the frames have been on time for `onTimeS` (2 s) without a missing window: the
-  limit is gone, and later misses are judged from scratch.
-- It also ends when a raise has held, because the accepted interval was measured at another scale, and at reset().
-- Lowering that reaches the last step with a gain stays there, and is not judged again.
-- A miss counts as a new start (a new starting scale and interval) only after `onTimeS` on time. Until then it
-  belongs to the lowering that is under way.
-- What to remember comes from the controller (stateToSave()): the last state that was on time for `rememberAfterS`
-  (30 s) without a missing window or a change. Until there is one, it is the state the controller started from, marked as not held.
-- The last step (the floor, plus the extra step if there is one) need not be on time to be remembered: to have stayed
-  there for `rememberAfterS` is enough, but only if lowering to it paid since the start or the last restore(); a reset() in
-  between does not matter. Time after a load does not count here either. A last step that was restored is used, but
-  missing frames do not confirm it (`held` stays false), so it keeps its old age and is tested again once it has expired.
-- loaded() is reset() plus a time of `afterLoadS` (30 s) that counts nothing towards remembering. In that
-  time `afterLoadWaitS` (2 s) takes the place of `minWaitS` as the shortest wait before every raise, and a raise that
-  fails doubles the wait but leaves the raise step at 0.10. When the time is over, the wait is counted from `minWaitS`
-  again, with the same number of doublings. A reset() or restore() in that time does not end it.
+1. "Not pixel-bound" ends when the frames have been on time for `onTimeS` (2 s) without a missing window: the
+   limit is gone, and later misses are judged from scratch. From the second such verdict in a run on, it takes
+   `onTimeAgainS` (10 s), doubled by each further one, up to `maxWaitS`. Only restore() starts that over.
+2. It also ends when a raise has held, because the accepted interval was measured at another scale, and at reset().
+3. The interval that is accepted is the longer of the one lowering started with and the one it ended with: the first
+   can be a mixture of good and bad frames.
+4. A miss counts as a new start (a new starting scale and interval) only after `onTimeS` on time. Until then it
+   belongs to the lowering that is under way.
+5. A reset() or loaded() while lowering is not decided keeps the scale, but not as the new starting scale: "not
+   pixel-bound" still goes back to where lowering began, however many resets come in between.
+6. The re-test: after `retestAfterS` (10 s) at the last step (the floor, plus the extra step if there is one), with frames still
+   missing, one step up (0.10, or the extra step off). If the interval gets longer by `gainThreshold` or more: back
+   down, and if it gets shorter there again, the last step is confirmed. If not: "not pixel-bound", and up in steps of 0.10
+   with one window at each, for as long as the interval stays below that limit; else back to the last step, as above.
+7. The re-test is due again after reset(), loaded(), restore() and a change of allowExtraStep(), and when lowering
+   starts anew after frames that were on time. A last step that was restored is tested like any other.
+8. What to remember comes from the controller (stateToSave()): the last state that was on time for `rememberAfterS`
+   (30 s) without a missing window or a change. Until there is one, it is the state the controller started from,
+   marked as not held.
+9. The last step need not be on time to be remembered: `rememberAfterS` there is enough, counted from the
+   moment it was confirmed. Until then a restored one is used, but `held` stays false, so it keeps its old age.
+10. loaded() is reset() plus a time of `afterLoadS` (30 s) that counts nothing towards remembering. In that
+    time `afterLoadWaitS` (2 s) takes the place of `minWaitS` as the shortest wait before every raise, and a raise that
+    fails doubles the wait but leaves the raise step at 0.10. When the time is over, the wait is counted from `minWaitS`
+    again, with the same number of doublings. A reset() or restore() in that time does not end it.
+11. The raise step is 0.05 after a failed raise, and 0.10 again once the wait is back at its shortest. The wait is halved
+    when the next raise starts after one that held. A raise also counts as failed when the scale is lowered within 60 s of it.
+12. When the extra step is withdrawn, a remembered state that had it is no longer held.
+13. The app is told about the starting state: the first frame() after the start or a restore() reports it.
+
+At the last step of a device that is really too slow the cases allow for the re-test (a range for the scale and the number of
+changes), without prescribing its steps.
 
 ## The file
 
-`{ "schema": 1, "about": ..., "cases": [ ... ] }`. Unknown keys are errors. A case has:
+`{ "schema": 1, "about": ..., "cases": [ ... ] }`. Unknown keys, an event or a check that says nothing, and an event after the end are errors. A case has:
 
 | key | meaning |
 |---|---|
@@ -44,7 +60,7 @@ The header has all of them. These are easy to miss:
 
 **`config`** has the names and defaults of `dxr::AutoRenderScaleConfig`: `floor` 0.5, `startScale` 1,
 `extraStep` false (the app has an extra step), `extraStepFirst` false, `targetRatio` 1.12,
-`gainThreshold` 0.07, `stepsWithoutGain` 3, `worseBy` 0.2, `onTimeS` 2, `rememberAfterS` 30,
+`gainThreshold` 0.07, `stepsWithoutGain` 3, `worseBy` 0.2, `onTimeS` 2, `onTimeAgainS` 10, `retestAfterS` 10, `rememberAfterS` 30,
 `afterLoadS` 30, `afterLoadWaitS` 2, `minWaitS` 4, `maxWaitS` 60,
 `minPeriodMs` 16.6, `stateExpiryS` 86400.
 
@@ -76,8 +92,8 @@ With `"everyS": x, "times": n` the event happens n times, at `t + k * x` for k =
 |---|---|
 | `device` | changes the keys given; the others stay |
 | `pause` | `{ "forS" }`: pause(clock, forS) |
-| `reset` | `true`: reset() |
-| `load` | `true`: loaded(clock), and the device's `ramp` starts here (again) |
+| `reset` | `true`: reset(); `false` does nothing |
+| `load` | `true`: loaded(clock) (`false` does nothing), and the device's `ramp` starts here (again) |
 | `allowExtraStep` | true / false |
 | `restore` | `{ "scale", "extraStep", "ageS" }` |
 | `frames` | `{ "count", "intervalMs", "periodMs", "pauseS" }`: that many frames with this interval, whatever the device. `periodMs` (default: the device's) is what the controller is told; 0 = unknown. With `pauseS`, pause(clock, pauseS) before each one |
@@ -88,11 +104,11 @@ With `"everyS": x, "times": n` the event happens n times, at `t + k * x` for k =
   including those made by restore(), reset() and allowExtraStep(false)), `remembered`: what the controller
   would save, `{ "scale": range, "extraStep", "held" }`, of which the last two are optional.
 - Over a time: `from`, `to`, and any of `scale` (range of every frame's scale), `extraStep` (at every frame),
-  `changes` (range: how many frames reported a change), `reasons` (per reason: range of how many),
+  `changes` (range: how many frames changed the scale or the extra step; the report of the starting state is not one), `reasons` (per reason: range of how many),
   `remembered` (`{ "scale": range }`, at every frame).
   A frame counts if `from <= clock <= to`, with the clock and the state after that frame.
 
-Reasons: `Start`, `Missed`, `RaiseTrial`, `RaiseFailed`, `NotPixelBound`, `Restored`, `Reset`, `ExtraStepOff`.
+Reasons: `Start`, `Missed`, `RaiseTrial`, `RaiseFailed`, `NotPixelBound`, `Retest`, `Restored`, `Reset`, `ExtraStepOff`.
 
 ## The loop
 
@@ -131,5 +147,5 @@ frame(interval, period):
 ```
 
 `"buffered"` is a queue of finished frames: one that is over budget skips a refresh now and then, so
-the intervals are whole periods and their mean is the cost. The C++ test also checks that frame()
-reports a change exactly when the scale or the extra step changed.
+the intervals are whole periods and their mean is the cost. The C++ test also checks that an app
+that only listens to frame() always has the right state, and has a few tests of its own for what depends on the exact steps.

@@ -957,7 +957,7 @@ config.extraStep = true;                       // only if the app has one more w
 dxr::AutoRenderScale autoScale(config);
 autoScale.restore(saved.scale, saved.extraStep, saved.ageSeconds);   // optional
 
-// every frame
+// every frame; also true at the first one, so the state it starts from needs no code of its own
 if (autoScale.frame({nowSeconds, displayPeriodMs})) {
     const auto& c = autoScale.lastChange();    // scale, previous, extraStep, reason
     SetRenderScale(c.scale);
@@ -969,12 +969,14 @@ if (autoScale.frame({nowSeconds, displayPeriodMs})) {
   taken back when it misses frames, with a growing wait before the next.
 - Lowering must pay: when the interval does not get shorter, pixels are not the limit, so the scale goes back to where
   it began (`Reason::NotPixelBound`) and stays there until the interval gets clearly worse, the
-  frames have been on time for 2 s (the limit is gone), or `reset()`.
+  frames have been on time for a while (the limit is gone; 2 s, longer when it keeps coming back), or `reset()`.
+- A device that misses frames even at the lowest state is tested once after 10 s there: one step up. If that is
+  no slower, the scale climbs back up.
 - Call `reset()` for new content (it keeps the scale), and `pause()` while something other than the drawing decides the
   frame rate: loads, a covered or backgrounded window, the first frames after a resume, a 2D/3D switch, a refresh-rate change.
 - Call `loaded(now)` instead of `reset()` when content has just finished loading: frames can be slow for many seconds
   while the GPU speeds up, so for 30 s raises come sooner and nothing is remembered.
-- Remember `stateToSave()`, and only when its `held` is true: the last state that was on time for 30 s, or the lowest one if lowering to it paid and the device stayed there for 30 s. Never save `scale()`, which can be a passing one.
+- Remember `stateToSave()`, and only when its `held` is true: the last state that was on time for 30 s, or the lowest one if that test confirmed it and the device then stayed there for 30 s. Never save `scale()`, which can be a passing one.
 
 The header has the exact rules. The tests are JSON cases that ports to other languages run too:
 [`tests/auto_render_scale/`](tests/auto_render_scale/README.md).
