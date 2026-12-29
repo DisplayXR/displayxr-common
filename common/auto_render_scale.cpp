@@ -100,6 +100,7 @@ bool AutoRenderScale::restore(float scale, bool extraStep, double ageSeconds)
     at_.idx = indexOf(use ? static_cast<double>(scale) : cfg_.startScale);
     at_.extra = use && extraStep && extraAllowed_ && (cfg_.extraStepFirst || at_.idx == floorIdx_);
     reset();
+    lastStepPaid_ = false;
     saved_ = {this->scale(), at_.extra, false};
     setLast(fromIdx, use ? Reason::Restored : Reason::Start);
     return use;
@@ -193,7 +194,7 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
 
     if (missing) {
         stableS_ = 0.0;
-        if (atLastStep() && !notPixelBound_) hold(seconds);  // it gets no better than this
+        if (atLastStep() && lastStepPaid_ && !notPixelBound_) hold(seconds);  // it gets no better than this
         else heldS_ = 0.0;
         if (notPixelBound_ && !(intervalMs_ > acceptedMs_ * (1.0 + cfg_.worseBy))) {
             badWindows_ = 0;
@@ -222,6 +223,7 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
         stepMs_ = meanMs;
         if (atLastStep()) {
             decided_ = true;
+            lastStepPaid_ = true;
             return false;
         }
         return lower(ratio);

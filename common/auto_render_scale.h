@@ -98,8 +98,11 @@
  * held = false: then leave what is stored, and its age, as they are.
  * The last step (the floor, plus the extra step if there is one) need not be on time: a
  * device that misses frames even there would otherwise start at full scale, and stutter,
- * every time. To have stayed there for rememberAfterS is enough, unless the verdict is
- * "not pixel-bound", which goes back up anyway.
+ * every time. To have stayed there for rememberAfterS is enough, but only if lowering
+ * to the last step paid since the start or the last restore() (a reset() in between does
+ * not matter). A last step that was restored is used, but missing frames do not confirm
+ * it: nothing here has shown that pixels are the limit. It keeps its old age, so once it
+ * has expired it is tested from the starting scale again.
  *
  * WHEN THE APP MUST CALL pause(), because something other than the drawing decides the
  * frame rate:
@@ -254,6 +257,7 @@ private:
     // Remembering, and the time after a load
     SavedState saved_;
     double heldS_ = 0.0;        // on time (or at the last step) so far, without the time after a load
+    bool lastStepPaid_ = false; // lowering to the last step was worth it, since the start or restore()
     double loadUntilS_ = -1.0;
 
     // Lowering

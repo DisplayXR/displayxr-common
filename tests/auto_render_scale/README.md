@@ -22,7 +22,9 @@ The header has all of them. These are easy to miss:
 - What to remember comes from the controller (stateToSave()): the last state that was on time for `rememberAfterS`
   (30 s) without a missing window or a change. Until there is one, it is the state the controller started from, marked as not held.
 - The last step (the floor, plus the extra step if there is one) need not be on time to be remembered: to have stayed
-  there for `rememberAfterS` is enough, unless the verdict is "not pixel-bound". Time after a load does not count here either.
+  there for `rememberAfterS` is enough, but only if lowering to it paid since the start or the last restore(); a reset() in
+  between does not matter. Time after a load does not count here either. A last step that was restored is used, but
+  missing frames do not confirm it (`held` stays false), so it keeps its old age and is tested again once it has expired.
 - loaded() is reset() plus a time of `afterLoadS` (30 s) that counts nothing towards remembering. In that
   time `afterLoadWaitS` (2 s) takes the place of `minWaitS` as the shortest wait before every raise, and a raise that
   fails doubles the wait but leaves the raise step at 0.10. When the time is over, the wait is counted from `minWaitS`
