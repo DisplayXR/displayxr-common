@@ -29,8 +29,12 @@ the test only, and `auto_render_scale_reference_test.cpp` requires the same scal
 4. loaded() is reset() plus a time of `afterLoadS` (30 s) that counts nothing towards remembering. In that
    time `afterLoadWaitS` (2 s) takes the place of `minWaitS` as the shortest wait before every raise, and a raise that
    fails doubles the wait but leaves the raise step at 0.10. When the time is over, the wait is counted from `minWaitS`
-   again, with the same number of doublings. A reset() or restore() in that time does not end it.
-5. When the extra step is withdrawn, a remembered state that had it is no longer held.
+   again, with the same number of doublings. A reset() or restore() in that time does not end it. A loaded() within
+   `afterLoadS` of the one before it extends the time that is not remembered, but not the time with the other raise rules:
+   for the raises it is a reset().
+5. `held` becomes false again when the scale has been below the remembered state for `rememberAfterS` in total since it held
+   (not necessarily in one piece; the extra step counts as below), when the extra step is withdrawn and the state had it, and when
+   an extra step is offered and the state was held only as the last step. It stays false until a state holds again.
 6. The app is told about the starting state: the first frame() after the start or a restore() reports it.
 
 ### Experimental (`judgeLowering` true)

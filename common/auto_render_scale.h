@@ -82,6 +82,10 @@
  *   - a raise that fails does not make the raise step smaller: the cost is expected to
  *     fall, so the step stays 0.10;
  *   - nothing from that time is remembered.
+ * A loaded() that comes within afterLoadS of the one before it is only a reset() for the
+ * raises: the time with the shorter wait and the fixed step is not extended, or content that
+ * loads all the time would be raised, and miss frames, all the time. What is not remembered
+ * is extended.
  *
  * WHAT TO REMEMBER. The scale of the moment can be a passing one, so the controller says
  * what to save: stateToSave() is the last state that was on time for rememberAfterS (30 s)
@@ -90,7 +94,10 @@
  * held = false: then leave what is stored, and its age, as they are.
  * The last step is remembered after rememberAfterS there also when it misses frames: a
  * device that is too slow at any scale would otherwise start at full scale, and stutter,
- * every time. (With judgeLowering there is more to it, see below.)
+ * every time. (With judgeLowering there is more to it, see below.) It no longer counts when
+ * allowExtraStep(true) puts one more step below it.
+ * A state that held goes out of date: after rememberAfterS below it, in total and not
+ * necessarily in one piece, held is false until a state holds again.
  *
  * WHEN THE APP MUST CALL pause(), because something other than the drawing decides the
  * frame rate:
@@ -327,7 +334,9 @@ private:
     bool loweringPays(double ms);
     bool raise();
     bool afterLoad() const { return lastS_ < loadUntilS_; }
+    bool raiseSoon() const { return lastS_ < raiseSoonUntilS_; }
     void raiseFailed();
+    void remember(bool asLowest);
     bool climb(bool missing, double seconds);
     bool startClimb(double ms, Reason reason);
     bool endClimb(double ms);
@@ -370,6 +379,9 @@ private:
     SavedState saved_;
     double heldS_ = 0.0;        // on time at this state, without the time after a load
     double loadUntilS_ = kNever;
+    double raiseSoonUntilS_ = kNever;  // the same, but a load soon after another does not extend it
+    double belowS_ = 0.0;       // time below saved_ since it held
+    bool savedAsLowest_ = false;  // saved_ held only because there was nothing lower
 
     // Lowering
     bool lowering_ = false;     // it began, and not on time for onTimeS yet

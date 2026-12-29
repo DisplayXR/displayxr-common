@@ -99,6 +99,8 @@ void AutoRenderScale::reset()
 void AutoRenderScale::loaded(double nowS)
 {
     reset();
+    // Loads that follow each other closely are for the raises what resets are.
+    if (nowS >= loadUntilS_) raiseSoonUntilS_ = nowS + cfg_.afterLoadS;
     loadUntilS_ = nowS + cfg_.afterLoadS;
 }
 
@@ -125,7 +127,10 @@ void AutoRenderScale::allowExtraStep(bool on)
     forgetTests();
     restS_ = 0.0;
     decided_ = false;
-    if (on) return;
+    if (on) {
+        if (savedAsLowest_) saved_.held = false;  // there is something lower now
+        return;
+    }
     trialFrom_.extra = false;
     if (saved_.extraStep) saved_.extraStep = saved_.held = false;  // that state is gone
     if (at_.extra) {
@@ -156,7 +161,7 @@ void AutoRenderScale::raiseFailed()
 {
     const double most = cfg_.minWaitS > 0.0 ? (std::max)(1.0, cfg_.maxWaitS / cfg_.minWaitS) : 1.0;
     waitFactor_ = (std::min)(most, waitFactor_ * 2.0);
-    if (!afterLoad()) coarse_ = false;  // after a load the cost is expected to fall
+    if (!raiseSoon()) coarse_ = false;  // after a load the cost is expected to fall
     trial_ = false;
     raised_ = false;
 }
@@ -325,6 +330,9 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
 {
     sinceRaiseS_ += seconds;
     const bool missing = ratio > cfg_.targetRatio;
+    // Too long below the state that held, in one piece or not: it is out of date.
+    if (scale() < saved_.scale || (scale() == saved_.scale && at_.extra && !saved_.extraStep)) belowS_ += seconds;
+    if (belowS_ >= cfg_.rememberAfterS) saved_.held = false;
 
     recentMs_[recent_ % kLongWindows] = intervalMs_;
     if (++recent_ == 2 * kLongWindows) recent_ = kLongWindows;
@@ -360,7 +368,7 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
     }
     // It gets no better than this, on time or not. The time after a load does not count.
     if ((judges() ? agreed_ >= kConfirmed : atLastStep()) && (std::min)(restS_, lastS_ - loadUntilS_) >= cfg_.rememberAfterS)
-        saved_ = {scale(), at_.extra, true};
+        remember(atLastStep());
 
     if (missing) {
         stableS_ = 0.0;
@@ -420,7 +428,16 @@ void AutoRenderScale::hold(double seconds)
 {
     // Nothing from the time after a load counts, nor the part of this window that is in it.
     heldS_ = (std::min)(heldS_ + seconds, (std::max)(0.0, lastS_ - loadUntilS_));
-    if (!onTrial() && heldS_ >= cfg_.rememberAfterS) saved_ = {scale(), at_.extra, true};
+    if (!onTrial() && heldS_ >= cfg_.rememberAfterS) remember(false);
+}
+
+//! This state holds. `asLowest`: only because there is nothing lower.
+void AutoRenderScale::remember(bool asLowest)
+{
+    const bool again = saved_.held && saved_.scale == scale() && saved_.extraStep == at_.extra;
+    savedAsLowest_ = asLowest && (!again || savedAsLowest_);
+    saved_ = {scale(), at_.extra, true};
+    belowS_ = 0.0;
 }
 
 //! Two windows in a row still miss after a step: was the step worth it?
@@ -454,7 +471,7 @@ bool AutoRenderScale::lower(double ratio)
 
 bool AutoRenderScale::raise()
 {
-    const double waitS = waitFactor_ * (afterLoad() ? cfg_.afterLoadWaitS : cfg_.minWaitS);
+    const double waitS = waitFactor_ * (raiseSoon() ? cfg_.afterLoadWaitS : cfg_.minWaitS);
     if ((at_.idx >= kMaxIdx && !at_.extra) || stableS_ < waitS) return false;
     lowering_ = false;
     const State to = raisedOnce(coarse_ ? 2 : 1);
