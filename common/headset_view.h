@@ -209,6 +209,18 @@ HeadsetViewToRig(const HeadsetPanel &panel, const XrPosef &rigPose, float virtua
 }
 
 /*!
+ * A point in the room -> metres in the panel's own axes (x right, y up, z towards
+ * the viewer). For gestures: a drag has to be judged against the panel the viewer
+ * faces, not against the room's axes.
+ */
+inline XrVector3f
+HeadsetPointToPanel(const HeadsetPanel &panel, const XrVector3f &p)
+{
+	const XrVector3f d = {p.x - panel.pose.position.x, p.y - panel.pose.position.y, p.z - panel.pose.position.z};
+	return headset_detail::Rotate(headset_detail::Conjugate(panel.pose.orientation), d);
+}
+
+/*!
  * Near and far in world units, from distances in the room. They do not depend
  * on the panel's plane: a viewer can step through it, so the display rule
  * (`ResolveClipPlanes`, near = eye distance - virtualDisplayHeight) would cut

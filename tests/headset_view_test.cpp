@@ -144,9 +144,28 @@ TestAtlas()
 	CHECK(a.viewWidth == 516 && a.viewHeight == 552);
 }
 
+static void
+TestPointToPanel()
+{
+	// The panel stands to the viewer's right and faces them: its normal is room -X.
+	const XrPosef head = {{0.0f, -0.70710678f, 0.0f, 0.70710678f}, {1.0f, 1.6f, 2.0f}}; // looking down +X
+	const HeadsetPanel panel = PlaceHeadsetPanel(head);
+	const XrVector3f c = HeadsetPointToPanel(panel, panel.pose.position);
+	CHECK(std::fabs(c.x) < 1e-4f && std::fabs(c.y) < 1e-4f && std::fabs(c.z) < 1e-4f);
+	const XrVector3f o = panel.pose.position;
+	// The viewer's right hand side is room +Z; up is up; towards the viewer is +z.
+	const XrVector3f r = HeadsetPointToPanel(panel, {o.x, o.y, o.z + 0.2f});
+	CHECK(std::fabs(r.x - 0.2f) < 1e-4f && std::fabs(r.y) < 1e-4f && std::fabs(r.z) < 1e-4f);
+	const XrVector3f u = HeadsetPointToPanel(panel, {o.x, o.y + 0.3f, o.z});
+	CHECK(std::fabs(u.y - 0.3f) < 1e-4f && std::fabs(u.x) < 1e-4f);
+	const XrVector3f n = HeadsetPointToPanel(panel, {o.x - 0.4f, o.y, o.z});
+	CHECK(std::fabs(n.z - 0.4f) < 1e-4f && std::fabs(n.x) < 1e-4f);
+}
+
 int
 main()
 {
+	TestPointToPanel();
 	TestPlacement();
 	TestMapping();
 	TestClipAndGate();
