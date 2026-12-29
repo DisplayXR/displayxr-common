@@ -13,6 +13,7 @@ It exposes these CMake targets:
 - **`displayxr::math`** — pure-C off-axis Kooima projection (display-centric + camera-centric rigs, FOV + matrices). Implements the [Kooima algorithm](http://csc.lsu.edu/~kooima/articles/genperspective/) — perspective-correct multiview 3D for physical displays with eye tracking. Linked by **everything**, including the Unity/Unreal engine plug-ins.
 - **`displayxr::common`** — C++17 app scaffolding (depends on `displayxr::math`): logging, Win32 input + window management, gamepad actions on `/user/gamepad`, OpenXR session/swapchain/frame lifecycle, D2D/DirectWrite text + HUD rendering, the D3D11 reference renderer, window-space-layer UI helpers, the thin app-side atlas-capture helper, and the vendored stb image headers. Linked by **C++ apps only** (runtime test apps, standalone demos) — not by engines.
 - **`displayxr::csd`** — client-side window chrome: the ONE header-bar painter for weaving desktop windows (metrics, hit testing, interaction state, and a premultiplied RGBA raster: a translucent dark material with 14 px rounded top corners, tunable through one `Style`). Window-system neutral and OpenXR-free; the X11 / Wayland glue stays with whoever owns the window. See [Client-side window chrome](#client-side-window-chrome-csd_titlebarh).
+- **`displayxr::auto_render_scale`** — `dxr::AutoRenderScale`, the automatic render scale: lowers the scale the views render at until the frames arrive in time, and carefully raises it again. Content-neutral, pure C++17, every platform; also linked by `displayxr::common`. See [Automatic render scale](#automatic-render-scale-auto_render_scaleh).
 - **`displayxr::browser`** — the content browser shared by the viewers (media player, model viewer, splat viewer, a shell file picker): the item type, the content-provider interface, the library that sorts items into sources and folders, the grid layout, touch scrolling with fling, and the thumbnail slot cache. It draws nothing: `GridView` says which tiles are on screen and where, and the host paints them with its own UI. No UI library, no graphics API, no OpenXR; builds for Windows, macOS, Linux and Android. See [Content browser](#content-browser-displayxrbrowser-commonbrowser).
 - **`displayxr::ui`** — the responsive control kit shared by the viewers: theme tokens, size classes in dp, safe-area insets, a top bar and a dock with priority folding into More, sheets (a bottom sheet on touch, a popover on desktop), a help sheet the app fills, the 2D | 3D switch wired to `dxr::ModeSwitch`, tooltips that name the key, and auto-hide in 3D. Apps pass their controls as data and get presses back; the kit draws nothing app-specific. The layout half (`displayxr::ui_layout`) is pure C++17 and tested headless; the drawing half adds Dear ImGui + Vulkan. See [Viewer control kit](#viewer-control-kit-displayxrui-commonui).
 
@@ -941,6 +942,45 @@ target_link_libraries(your_linux_app PRIVATE displayxr::csd)
 
 The title font comes from `DXR_CSD_FONT`, then fontconfig's bold sans-serif,
 then well-known paths. With no font, the bar is drawn without a title.
+
+## Automatic render scale (`auto_render_scale.h`)
+
+`dxr::AutoRenderScale` is fed the time and the display period once per rendered frame and answers with
+the scale to render the views at, from 1 down to a floor (0.5 by default). It knows nothing about what is drawn.
+
+```cpp
+#include "auto_render_scale.h"
+
+dxr::AutoRenderScaleConfig config;
+config.floor = 0.5;
+config.extraStep = true;                       // only if the app has one more way to save
+dxr::AutoRenderScale autoScale(config);
+autoScale.restore(saved.scale, saved.extraStep, saved.ageSeconds);   // optional
+
+// every frame; also true at the first one, so the state it starts from needs no code of its own
+if (autoScale.frame({nowSeconds, displayPeriodMs})) {
+    const auto& c = autoScale.lastChange();    // scale, previous, extraStep, reason
+    SetRenderScale(c.scale);
+    SetCheaperEffect(c.extraStep);             // what the extra step does is the app's business
+}
+```
+
+- Two measuring windows over 1.12x the period lower the scale, by more for a larger miss. A raise is a trial that is
+  taken back when it misses frames, with a growing wait before the next.
+- By default a miss always lowers, down to the floor (and the extra step). Where the number of pixels is not what makes
+  the frames late, such as a display that delivers every second refresh, it ends there and stays there for nothing.
+- `config.judgeLowering = true` tries to notice that and go back up. **Experimental, not for shipping defaults:** it has only
+  been tested on simulated devices, and reviews kept finding devices on which it left frames missing that a lower scale
+  would have saved. It stays off until there are measurements from real devices.
+- Call `reset()` for new content (it keeps the scale), and `pause()` while something other than the drawing decides the
+  frame rate: loads, a covered or backgrounded window, the first frames after a resume, a 2D/3D switch, a refresh-rate change.
+- Call `loaded(now)` instead of `reset()` when content has just finished loading: frames can be slow for many seconds
+  while the GPU speeds up, so for 30 s raises come sooner and nothing is remembered.
+- Remember `stateToSave()`, and only while its `held` is true: the last state that was on time for 30 s, or the lowest one
+  after 30 s there. `held` can become false again. Never save `scale()`, which can be a passing one.
+
+The header has the exact rules. The tests are JSON cases that ports to other languages run too:
+[`tests/auto_render_scale/`](tests/auto_render_scale/README.md).
 
 ## Content browser (`displayxr::browser`, `common/browser/`)
 
