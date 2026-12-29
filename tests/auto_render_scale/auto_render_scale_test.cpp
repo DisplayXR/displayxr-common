@@ -172,10 +172,11 @@ struct Device {
     double jitter = 0.0;
     std::string vsync = "buffered";
     double boostAbove = 0.0, boostForS = 0.0, boostCost = 0.0;
+    double rampExtra = 0.0, rampForS = 0.0;
 
     void set(const Json& j)
     {
-        j.only({"periodMs", "fixed", "pixels", "extraSaves", "pacing", "jitter", "vsync", "boost"});
+        j.only({"periodMs", "fixed", "pixels", "extraSaves", "pacing", "jitter", "vsync", "boost", "ramp"});
         const auto num = [&](const char* key, double& out) {
             if (const Json* v = j.find(key)) out = v->num();
         };
@@ -195,13 +196,18 @@ struct Device {
             boostForS = v->at("forS").num();
             boostCost = v->at("cost").num();
         }
+        if (const Json* v = j.find("ramp")) {
+            v->only({"extra", "forS"});
+            rampExtra = v->at("extra").num();
+            rampForS = v->at("forS").num();
+        }
     }
 };
 
 dxr::AutoRenderScaleConfig ReadConfig(const Json& j)
 {
     j.only({"floor", "startScale", "extraStep", "extraStepFirst", "targetRatio", "gainThreshold", "stepsWithoutGain",
-            "worseBy", "onTimeS", "minWaitS", "maxWaitS", "minPeriodMs", "stateExpiryS"});
+            "worseBy", "onTimeS", "rememberAfterS", "afterLoadS", "afterLoadWaitS", "minWaitS", "maxWaitS", "minPeriodMs", "stateExpiryS"});
     dxr::AutoRenderScaleConfig c;
     const auto num = [&](const char* key, double& out) {
         if (const Json* v = j.find(key)) out = v->num();
@@ -212,6 +218,9 @@ dxr::AutoRenderScaleConfig ReadConfig(const Json& j)
     num("gainThreshold", c.gainThreshold);
     num("worseBy", c.worseBy);
     num("onTimeS", c.onTimeS);
+    num("rememberAfterS", c.rememberAfterS);
+    num("afterLoadS", c.afterLoadS);
+    num("afterLoadWaitS", c.afterLoadWaitS);
     num("minWaitS", c.minWaitS);
     num("maxWaitS", c.maxWaitS);
     num("minPeriodMs", c.minPeriodMs);
@@ -229,6 +238,7 @@ struct Sample {
     bool extraStep;
     bool changed;
     dxr::AutoRenderScale::Reason reason;
+    double rememberedScale;
 };
 
 struct Event {
@@ -244,6 +254,7 @@ struct Case {
     double clock = 0.0;
     double debt = 0.0;     // render time not yet absorbed, in periods
     double boostedS = 0.0;
+    double loadedAtS = -1.0;  // < 0: no load yet
     std::vector<Sample> samples;
     std::vector<std::string> failures;
     int checks = 0;
@@ -255,7 +266,8 @@ struct Case {
         dev.set(j.at("device"));
     }
 
-    double scale() const { return std::round(static_cast<double>(ctl.scale()) * 1000.0) / 1000.0; }
+    static double rounded(float scale) { return std::round(static_cast<double>(scale) * 1000.0) / 1000.0; }
+    double scale() const { return rounded(ctl.scale()); }
 
     void check(bool ok, const std::string& what)
     {
@@ -279,7 +291,7 @@ struct Case {
             std::printf("    %10.4f  %.3f -> %.3f%s  %s  (%.2f ms)\n", clock, before, scale(),
                         ctl.extraStep() ? " + extra" : "", dxr::AutoRenderScale::reasonName(last.reason),
                         ctl.intervalMs());
-        samples.push_back({clock, scale(), ctl.extraStep(), changed, last.reason});
+        samples.push_back({clock, scale(), ctl.extraStep(), changed, last.reason, rounded(ctl.stateToSave().scale)});
     }
 
     void deviceFrame()
@@ -287,6 +299,8 @@ struct Case {
         const double s = scale();
         double px = dev.pixels * s * s;
         if (ctl.extraStep()) px *= 1.0 - dev.extraSaves;
+        if (loadedAtS >= 0.0 && dev.rampForS > 0.0)
+            px *= 1.0 + dev.rampExtra * std::max(0.0, 1.0 - (clock - loadedAtS) / dev.rampForS);
         double cost = dev.fixed + px;
         const bool high = dev.boostForS > 0.0 && s > dev.boostAbove;
         if (high && boostedS < dev.boostForS) cost = dev.boostCost;
@@ -306,10 +320,14 @@ struct Case {
 
     void apply(const Json& e)
     {
-        e.only({"t", "everyS", "times", "device", "pause", "reset", "restore", "allowExtraStep", "frames"});
+        e.only({"t", "everyS", "times", "device", "pause", "reset", "load", "restore", "allowExtraStep", "frames"});
         if (const Json* v = e.find("device")) dev.set(*v);
         if (const Json* v = e.find("pause")) ctl.pause(clock, v->at("forS").num());
         if (e.find("reset")) ctl.reset();
+        if (e.find("load")) {
+            loadedAtS = clock;
+            ctl.loaded(clock);
+        }
         if (const Json* v = e.find("allowExtraStep")) ctl.allowExtraStep(v->flag());
         if (const Json* v = e.find("restore")) {
             v->only({"scale", "extraStep", "ageS"});
@@ -340,12 +358,20 @@ struct Case {
 
     void checkPoint(const Json& c)
     {
-        c.only({"t", "scale", "extraStep", "reason", "intervalMs"});
+        c.only({"t", "scale", "extraStep", "reason", "intervalMs", "remembered"});
         const std::string at = "at " + fmt(c.at("t").num()) + " s: ";
         if (const Json* v = c.find("scale")) check(within(scale(), *v, 1e-4), at + "scale " + fmt(scale()) + " not in " + range(*v));
         if (const Json* v = c.find("extraStep")) check(ctl.extraStep() == v->flag(), at + "extraStep");
         if (const Json* v = c.find("intervalMs"))
             check(within(ctl.intervalMs(), *v, 0.0), at + "interval " + fmt(ctl.intervalMs()) + " not in " + range(*v));
+        if (const Json* v = c.find("remembered")) {
+            v->only({"scale", "extraStep", "held"});
+            const auto saved = ctl.stateToSave();
+            const double s = rounded(saved.scale);
+            check(within(s, v->at("scale"), 1e-4), at + "remembered " + fmt(s) + " not in " + range(v->at("scale")));
+            if (const Json* x = v->find("extraStep")) check(saved.extraStep == x->flag(), at + "remembered extraStep");
+            if (const Json* x = v->find("held")) check(saved.held == x->flag(), at + "remembered held");
+        }
         if (const Json* v = c.find("reason")) {
             const std::string is = dxr::AutoRenderScale::reasonName(ctl.lastChange().reason);
             check(is == v->str(), at + "reason " + is + ", not " + v->str());
@@ -354,18 +380,20 @@ struct Case {
 
     void checkWindow(const Json& c)
     {
-        c.only({"from", "to", "scale", "extraStep", "changes", "reasons"});
+        c.only({"from", "to", "scale", "extraStep", "changes", "reasons", "remembered"});
         const double from = c.at("from").num();
         const double to = c.at("to").num();
         const std::string in = fmt(from) + " to " + fmt(to) + " s: ";
         int changes = 0;
         std::map<std::string, int> reasons;
-        double lo = 1e9, hi = -1e9;
+        double lo = 1e9, hi = -1e9, savedLo = 1e9, savedHi = -1e9;
         bool extraAlways = true, extraNever = true;
         for (const Sample& s : samples) {
             if (s.t < from || s.t > to) continue;
             lo = std::min(lo, s.scale);
             hi = std::max(hi, s.scale);
+            savedLo = std::min(savedLo, s.rememberedScale);
+            savedHi = std::max(savedHi, s.rememberedScale);
             (s.extraStep ? extraNever : extraAlways) = false;
             if (s.changed) {
                 ++changes;
@@ -376,6 +404,12 @@ struct Case {
         if (const Json* v = c.find("changes")) check(within(changes, *v, 0.0), in + fmt(changes) + " changes, not " + range(*v));
         if (const Json* v = c.find("scale"))
             check(within(lo, *v, 1e-4) && within(hi, *v, 1e-4), in + "scale " + fmt(lo) + " to " + fmt(hi) + " not in " + range(*v));
+        if (const Json* v = c.find("remembered")) {
+            v->only({"scale"});
+            const Json& r = v->at("scale");
+            check(within(savedLo, r, 1e-4) && within(savedHi, r, 1e-4),
+                  in + "remembered " + fmt(savedLo) + " to " + fmt(savedHi) + " not in " + range(r));
+        }
         if (const Json* v = c.find("extraStep")) check(v->flag() ? extraAlways : extraNever, in + "extraStep");
         if (const Json* v = c.find("reasons"))
             for (const auto& r : v->object) {

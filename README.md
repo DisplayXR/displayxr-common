@@ -972,7 +972,9 @@ if (autoScale.frame({nowSeconds, displayPeriodMs})) {
   frames have been on time for 2 s (the limit is gone), or `reset()`.
 - Call `reset()` for new content (it keeps the scale), and `pause()` while something other than the drawing decides the
   frame rate: loads, a covered or backgrounded window, the first frames after a resume, a 2D/3D switch, a refresh-rate change.
-- Remember the state only when `onTrial()` is false.
+- Call `loaded(now)` instead of `reset()` when content has just finished loading: frames can be slow for many seconds
+  while the GPU speeds up, so for 30 s the first raise after a lowering comes sooner and nothing is remembered.
+- Remember `stateToSave()`, and only when its `held` is true: the last state that was on time for 30 s. Never save `scale()`, which can be a passing one.
 
 The header has the exact rules. The tests are JSON cases that ports to other languages run too:
 [`tests/auto_render_scale/`](tests/auto_render_scale/README.md).

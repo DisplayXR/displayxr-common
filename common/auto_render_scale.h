@@ -81,6 +81,22 @@
  * would show a slower GPU's user a sharp, stuttering second at every scene; from the
  * kept scale a lighter scene climbs in a few small steps instead.
  *
+ * AFTER A LOAD the frames can be slow for many seconds while the GPU speeds up. loaded()
+ * is reset() for that moment. For afterLoadS (30 s) after it, misses lower the scale at
+ * once, as always, but
+ *   - the first lowering in that time sets the wait before a raise to afterLoadWaitS
+ *     (2 s), whatever it was before. From there it changes as always: a raise that fails
+ *     doubles it, and when the raise after one that held starts, it is halved but not to
+ *     less than minWaitS (so two raises in a row can come after 2 s each);
+ *   - nothing from that time is remembered.
+ *
+ * WHAT TO REMEMBER. The scale of the moment can be a passing one, so the controller says
+ * what to save: stateToSave() is the last state that was on time for rememberAfterS (30 s)
+ * without a missing window or a change. Time within afterLoadS of a load does not count.
+ * Until a state has held like that it is the one the controller started from, with
+ * held = false: then leave what is stored, and its age, as they are. A device that misses
+ * frames even at the last step is never on time, so its state is not remembered.
+ *
  * WHEN THE APP MUST CALL pause(), because something other than the drawing decides the
  * frame rate:
  *   - while content loads (every frame of it);
@@ -109,6 +125,9 @@ struct AutoRenderScaleConfig {
     double onTimeS = 2.0;            //!< on time this long: lowering, or "not pixel-bound", is over
     double minWaitS = 4.0;           //!< on target before a raise...
     double maxWaitS = 60.0;          //!< ...doubling up to this
+    double rememberAfterS = 30.0;    //!< on time this long at one state: worth remembering
+    double afterLoadS = 30.0;        //!< how long loaded() has an effect
+    double afterLoadWaitS = 2.0;     //!< the wait before a raise, from the first lowering in that time
     double minPeriodMs = 16.6;       //!< a shorter display period counts as this; 0 = off
     double stateExpiryS = 86400.0;   //!< an older remembered state is ignored
 };
@@ -140,6 +159,12 @@ public:
         Reason reason = Reason::Start;
     };
 
+    struct SavedState {
+        float scale = 1.0f;
+        bool extraStep = false;
+        bool held = false;  //!< it has held since the start or restore(): save it (age 0)
+    };
+
     explicit AutoRenderScale(const Config& config = Config());
 
     //! Once per rendered frame. True when scale() or extraStep() changed; lastChange() says why.
@@ -151,6 +176,10 @@ public:
 
     //! A new scene: keep the scale, measure afresh, try to raise soon.
     void reset();
+
+    //! Content has just finished loading: as reset(), and see "after a load" above. Call it
+    //! once, at the end of the load. A later reset() or restore() does not cut that time short.
+    void loaded(double nowS);
 
     //! Start from a remembered state, `ageSeconds` old (then as reset()). True if it was used.
     //! Older than stateExpiryS (or an age or scale that makes no sense): ignored, and the
@@ -165,10 +194,12 @@ public:
     bool extraStep() const { return at_.extra; }
     //! The last change, by frame() or by one of the calls above.
     const Change& lastChange() const { return last_; }
+    //! What to remember for the next start: never a passing state. Only store it when held.
+    SavedState stateToSave() const { return saved_; }
     //! The mean frame interval of the last full window.
     double intervalMs() const { return intervalMs_; }
     //! This state is still being tried out (a raise on trial, or lowering that has not
-    //! paid yet): not one worth remembering.
+    //! paid yet). For what to remember, use stateToSave().
     bool onTrial() const { return trial_ || (lowering_ && !decided_); }
     //! Lowering did not pay here: missing frames are accepted (see "lowering must pay").
     bool notPixelBound() const { return notPixelBound_; }
@@ -187,6 +218,7 @@ private:
 
     bool evaluate(double ratio, double periodMs, double seconds);
     bool lower(double ratio);
+    void onTime(double seconds);
     bool loweringPays(double ms);
     bool raise();
     void raiseFailed();
@@ -213,6 +245,12 @@ private:
     int badWindows_ = 0;        // in a row
     double lastBadMs_ = 0.0;    // the interval of the last of them
     double stableS_ = 0.0;      // time without a missing window at this scale
+
+    // Remembering, and the time after a load
+    SavedState saved_;
+    double heldS_ = 0.0;        // on time at this state, not counting the time after a load
+    double loadUntilS_ = -1.0;
+    bool loadWait_ = false;     // the first lowering after the load sets the short wait
 
     // Lowering
     bool lowering_ = false;     // since start_, and not on time for onTimeS yet

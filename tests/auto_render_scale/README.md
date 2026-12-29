@@ -19,6 +19,11 @@ The header has all of them. These are easy to miss:
 - Lowering that reaches the last step with a gain stays there, and is not judged again.
 - A miss counts as a new start (a new starting scale and interval) only after `onTimeS` on time. Until then it
   belongs to the lowering that is under way.
+- What to remember comes from the controller (stateToSave()): the last state that was on time for `rememberAfterS`
+  (30 s) without a missing window or a change. Until there is one, it is the state the controller started from, marked as not held.
+- loaded() is reset() plus a time of `afterLoadS` (30 s) that counts nothing towards remembering. The first lowering
+  in that time sets the wait before a raise to `afterLoadWaitS` (2 s), whatever it was. From there it changes as
+  always: a failed raise doubles it; when the raise after one that held starts, it is halved, but not to less than `minWaitS`.
 
 ## The file
 
@@ -34,7 +39,8 @@ The header has all of them. These are easy to miss:
 
 **`config`** has the names and defaults of `dxr::AutoRenderScaleConfig`: `floor` 0.5, `startScale` 1,
 `extraStep` false (the app has an extra step), `extraStepFirst` false, `targetRatio` 1.12,
-`gainThreshold` 0.07, `stepsWithoutGain` 3, `worseBy` 0.2, `onTimeS` 2, `minWaitS` 4, `maxWaitS` 60,
+`gainThreshold` 0.07, `stepsWithoutGain` 3, `worseBy` 0.2, `onTimeS` 2, `rememberAfterS` 30,
+`afterLoadS` 30, `afterLoadWaitS` 2, `minWaitS` 4, `maxWaitS` 60,
 `minPeriodMs` 16.6, `stateExpiryS` 86400.
 
 **`device`**
@@ -47,6 +53,7 @@ The header has all of them. These are easy to miss:
 | `extraSaves` | 0 | the share of the pixel cost that the extra step takes away |
 | `vsync` | `"buffered"` | `"buffered"`: whole periods with the right mean. `"whole"`: every frame waits for the next refresh. `"off"`: free-running |
 | `pacing`, `jitter` | 1, 0 | the interval is multiplied by `pacing + jitter * sin(1.7 * clock)` |
+| `ramp` | none | `{ "extra", "forS" }`: after a `load` event the pixels cost more, `1 + extra` times at first, falling in a straight line to 1 after `forS` seconds. Without a load it does nothing |
 | `boost` | none | `{ "above", "forS", "cost" }`: while the scale is above `above`, a frame costs `cost` periods for the first `forS` seconds |
 
 Costs are in display periods: an event that changes `periodMs` has to change the costs too
@@ -65,6 +72,7 @@ With `"everyS": x, "times": n` the event happens n times, at `t + k * x` for k =
 | `device` | changes the keys given; the others stay |
 | `pause` | `{ "forS" }`: pause(clock, forS) |
 | `reset` | `true`: reset() |
+| `load` | `true`: loaded(clock), and the device's `ramp` starts here (again) |
 | `allowExtraStep` | true / false |
 | `restore` | `{ "scale", "extraStep", "ageS" }` |
 | `frames` | `{ "count", "intervalMs", "periodMs", "pauseS" }`: that many frames with this interval, whatever the device. `periodMs` (default: the device's) is what the controller is told; 0 = unknown. With `pauseS`, pause(clock, pauseS) before each one |
@@ -72,16 +80,19 @@ With `"everyS": x, "times": n` the event happens n times, at `t + k * x` for k =
 **`checks`** come in two kinds. Ranges are `[min, max]`, both included; scales have a tolerance of 0.0001.
 
 - At a time: `t`, and any of `scale` (range), `extraStep`, `intervalMs` (range), `reason` (of the last change,
-  including those made by restore(), reset() and allowExtraStep(false)).
+  including those made by restore(), reset() and allowExtraStep(false)), `remembered`: what the controller
+  would save, `{ "scale": range, "extraStep", "held" }`, of which the last two are optional.
 - Over a time: `from`, `to`, and any of `scale` (range of every frame's scale), `extraStep` (at every frame),
-  `changes` (range: how many frames reported a change), `reasons` (per reason: range of how many).
+  `changes` (range: how many frames reported a change), `reasons` (per reason: range of how many),
+  `remembered` (`{ "scale": range }`, at every frame).
   A frame counts if `from <= clock <= to`, with the clock and the state after that frame.
 
 Reasons: `Start`, `Missed`, `RaiseTrial`, `RaiseFailed`, `NotPixelBound`, `Restored`, `Reset`, `ExtraStepOff`.
 
 ## The loop
 
-All numbers are 64-bit floats. `clock`, `debt` and `boosted` start at 0. Sort events and point checks by time (stable).
+All numbers are 64-bit floats. `clock`, `debt` and `boosted` start at 0, and there is no `loadedAt`
+until the first `load` event sets it to the clock. Sort events and point checks by time (stable).
 
 ```
 repeat:
@@ -93,6 +104,8 @@ repeat:
         s = round(scale * 1000) / 1000                 // the same number in every language
         px = pixels * s * s * count                    // count: see above, 1 here
         if the extra step is on: px = px * (1 - extraSaves)
+        if there is a ramp, and a loadedAt:
+            px = px * (1 + ramp.extra * max(0, 1 - (clock - loadedAt) / ramp.forS))
         cost = fixed + px
         high = there is a boost, and s > boost.above
         if high and boosted < boost.forS: cost = boost.cost

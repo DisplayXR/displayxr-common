@@ -30,6 +30,7 @@ AutoRenderScale::AutoRenderScale(const Config& config) : cfg_(config)
     extraAllowed_ = cfg_.extraStep;
     at_.idx = indexOf(cfg_.startScale);
     waitS_ = cfg_.minWaitS;
+    saved_ = {scale(), false, false};
     setLast(at_.idx, Reason::Start);
 }
 
@@ -76,6 +77,7 @@ void AutoRenderScale::reset()
     badWindows_ = 0;
     clearWindow();
     stableS_ = 0.0;
+    heldS_ = 0.0;
     waitS_ = cfg_.minWaitS;
     coarse_ = true;
     trial_ = false;
@@ -86,6 +88,13 @@ void AutoRenderScale::reset()
     setLast(at_.idx, Reason::Reset);
 }
 
+void AutoRenderScale::loaded(double nowS)
+{
+    reset();
+    loadUntilS_ = nowS + cfg_.afterLoadS;
+    loadWait_ = true;
+}
+
 bool AutoRenderScale::restore(float scale, bool extraStep, double ageSeconds)
 {
     const bool use = std::isfinite(scale) && ageSeconds >= 0.0 && ageSeconds <= cfg_.stateExpiryS;
@@ -93,6 +102,7 @@ bool AutoRenderScale::restore(float scale, bool extraStep, double ageSeconds)
     at_.idx = indexOf(use ? static_cast<double>(scale) : cfg_.startScale);
     at_.extra = use && extraStep && extraAllowed_ && (cfg_.extraStepFirst || at_.idx == floorIdx_);
     reset();
+    saved_ = {this->scale(), at_.extra, false};
     setLast(fromIdx, use ? Reason::Restored : Reason::Start);
     return use;
 }
@@ -103,6 +113,7 @@ void AutoRenderScale::allowExtraStep(bool on)
     if (on) return;
     trialFrom_.extra = false;
     start_.extra = false;
+    saved_.extraStep = false;
     if (at_.extra) {
         at_.extra = false;
         setLast(at_.idx, Reason::ExtraStepOff);
@@ -113,6 +124,7 @@ bool AutoRenderScale::moveTo(State to, Reason reason)
 {
     badWindows_ = 0;
     stableS_ = 0.0;
+    heldS_ = 0.0;
     if (to.idx == at_.idx && to.extra == at_.extra) return false;
     const int fromIdx = at_.idx;
     at_ = to;
@@ -174,12 +186,13 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
             trial_ = false;
             notPixelBound_ = false;  // acceptedMs_ belongs to another scale
         }
-        stableS_ += seconds;
+        onTime(seconds);
         return false;
     }
 
     if (missing) {
         stableS_ = 0.0;
+        heldS_ = 0.0;
         if (notPixelBound_ && !(intervalMs_ > acceptedMs_ * (1.0 + cfg_.worseBy))) {
             badWindows_ = 0;
             return false;
@@ -209,15 +222,28 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
             decided_ = true;
             return false;
         }
+        if (loadWait_ && lastS_ < loadUntilS_) {
+            waitS_ = cfg_.afterLoadWaitS;
+            loadWait_ = false;
+        }
         return lower(ratio);
     }
     badWindows_ = 0;
-    stableS_ += seconds;
+    onTime(seconds);
     if (stableS_ >= cfg_.onTimeS) {
         lowering_ = false;
         notPixelBound_ = false;  // the limit is gone
     }
     return raise();
+}
+
+//! A window without a miss.
+void AutoRenderScale::onTime(double seconds)
+{
+    stableS_ += seconds;
+    // Nothing from the time after a load counts, nor the part of this window that is in it.
+    heldS_ = (std::min)(heldS_ + seconds, (std::max)(0.0, lastS_ - loadUntilS_));
+    if (!trial_ && heldS_ >= cfg_.rememberAfterS) saved_ = {scale(), at_.extra, true};
 }
 
 //! Two windows in a row still miss after a step: was the step worth it?
