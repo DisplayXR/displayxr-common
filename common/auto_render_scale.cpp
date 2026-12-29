@@ -114,6 +114,7 @@ void AutoRenderScale::allowExtraStep(bool on)
     saved_.extraStep = false;
     if (at_.extra) {
         at_.extra = false;
+        heldS_ = 0.0;
         setLast(at_.idx, Reason::ExtraStepOff);
     }
 }
@@ -185,13 +186,15 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
             trial_ = false;
             notPixelBound_ = false;  // acceptedMs_ belongs to another scale
         }
-        onTime(seconds);
+        stableS_ += seconds;
+        hold(seconds);
         return false;
     }
 
     if (missing) {
         stableS_ = 0.0;
-        heldS_ = 0.0;
+        if (atLastStep() && !notPixelBound_) hold(seconds);  // it gets no better than this
+        else heldS_ = 0.0;
         if (notPixelBound_ && !(intervalMs_ > acceptedMs_ * (1.0 + cfg_.worseBy))) {
             badWindows_ = 0;
             return false;
@@ -224,7 +227,8 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
         return lower(ratio);
     }
     badWindows_ = 0;
-    onTime(seconds);
+    stableS_ += seconds;
+    hold(seconds);
     if (stableS_ >= cfg_.onTimeS) {
         lowering_ = false;
         notPixelBound_ = false;  // the limit is gone
@@ -232,13 +236,12 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
     return raise();
 }
 
-//! A window without a miss.
-void AutoRenderScale::onTime(double seconds)
+//! One more window at a state that is worth remembering if it lasts.
+void AutoRenderScale::hold(double seconds)
 {
-    stableS_ += seconds;
     // Nothing from the time after a load counts, nor the part of this window that is in it.
     heldS_ = (std::min)(heldS_ + seconds, (std::max)(0.0, lastS_ - loadUntilS_));
-    if (!trial_ && heldS_ >= cfg_.rememberAfterS) saved_ = {scale(), at_.extra, true};
+    if (!onTrial() && heldS_ >= cfg_.rememberAfterS) saved_ = {scale(), at_.extra, true};
 }
 
 //! Two windows in a row still miss after a step: was the step worth it?

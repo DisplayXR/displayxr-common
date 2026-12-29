@@ -95,8 +95,11 @@
  * what to save: stateToSave() is the last state that was on time for rememberAfterS (30 s)
  * without a missing window or a change. Time within afterLoadS of a load does not count.
  * Until a state has held like that it is the one the controller started from, with
- * held = false: then leave what is stored, and its age, as they are. A device that misses
- * frames even at the last step is never on time, so its state is not remembered.
+ * held = false: then leave what is stored, and its age, as they are.
+ * The last step (the floor, plus the extra step if there is one) need not be on time: a
+ * device that misses frames even there would otherwise start at full scale, and stutter,
+ * every time. To have stayed there for rememberAfterS is enough, unless the verdict is
+ * "not pixel-bound", which goes back up anyway.
  *
  * WHEN THE APP MUST CALL pause(), because something other than the drawing decides the
  * frame rate:
@@ -126,7 +129,7 @@ struct AutoRenderScaleConfig {
     double onTimeS = 2.0;            //!< on time this long: lowering, or "not pixel-bound", is over
     double minWaitS = 4.0;           //!< on target before a raise...
     double maxWaitS = 60.0;          //!< ...doubling up to this
-    double rememberAfterS = 30.0;    //!< on time this long at one state: worth remembering
+    double rememberAfterS = 30.0;    //!< on time (or at the last step) this long: worth remembering
     double afterLoadS = 30.0;        //!< how long loaded() has an effect
     double afterLoadWaitS = 2.0;     //!< takes the place of minWaitS in that time
     double minPeriodMs = 16.6;       //!< a shorter display period counts as this; 0 = off
@@ -219,7 +222,7 @@ private:
 
     bool evaluate(double ratio, double periodMs, double seconds);
     bool lower(double ratio);
-    void onTime(double seconds);
+    void hold(double seconds);
     bool loweringPays(double ms);
     bool raise();
     bool afterLoad() const { return lastS_ < loadUntilS_; }
@@ -250,7 +253,7 @@ private:
 
     // Remembering, and the time after a load
     SavedState saved_;
-    double heldS_ = 0.0;        // on time at this state, not counting the time after a load
+    double heldS_ = 0.0;        // on time (or at the last step) so far, without the time after a load
     double loadUntilS_ = -1.0;
 
     // Lowering
