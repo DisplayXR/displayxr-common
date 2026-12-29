@@ -110,6 +110,29 @@ add_subdirectory(common/browser)
 add_subdirectory(common/ui)
 
 # ---------------------------------------------------------------------------
+# displayxr::auto_render_scale — dxr::AutoRenderScale, the automatic render scale
+#
+# Lowers the scale the views render at until the frames arrive in time, and
+# carefully raises it again. Pure C++17 (no OpenXR, no graphics API, no platform),
+# so it sits outside the OpenXR gate and builds for every platform incl. Android;
+# displayxr::common links it too. A source-only host compiles the one .cpp.
+# ---------------------------------------------------------------------------
+add_library(displayxr_auto_render_scale STATIC
+    common/auto_render_scale.cpp
+    common/auto_render_scale.h
+)
+add_library(displayxr::auto_render_scale ALIAS displayxr_auto_render_scale)
+target_include_directories(displayxr_auto_render_scale PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/common>
+    $<INSTALL_INTERFACE:common>
+)
+set_target_properties(displayxr_auto_render_scale PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON
+    POSITION_INDEPENDENT_CODE ON
+)
+
+# ---------------------------------------------------------------------------
 # displayxr::math_xrt — xrt-typed FOV-only wrapper for the DisplayXR runtime
 # (#396 W7). Built only when the consumer provides the xrt core headers.
 # ---------------------------------------------------------------------------
@@ -429,6 +452,7 @@ target_include_directories(displayxr_common_lib PUBLIC
 target_link_libraries(displayxr_common_lib PUBLIC
     displayxr::math
     displayxr::rules
+    displayxr::auto_render_scale
     displayxr_ext_headers
     ${DISPLAYXR_MATH_OPENXR}
 )
@@ -482,7 +506,7 @@ include(common/displayxr_manifest.cmake)
 
 endif() # DISPLAYXR_BUILD_MATH_OPENXR
 
-# The browser's contract tests need only displayxr::browser, so they are not
+# These contract tests need only their own library (no OpenXR), so they are not
 # gated on DISPLAYXR_BUILD_MATH_OPENXR.
 if(DISPLAYXR_COMMON_BUILD_TESTS)
     enable_testing()
