@@ -43,8 +43,8 @@
       "checks": [
         { "t": 2.1, "scale": [0.5, 0.5] },
         { "t": 5.1, "scale": [0.5, 0.5], "extraStep": true },
-        { "t": 605, "scale": [0.5, 0.5], "extraStep": true },
-        { "from": 5.1, "to": 605, "changes": [0, 3], "scale": [0.5, 0.6] }
+        { "t": 605, "scale": [0.5, 0.5] },
+        { "from": 5.1, "to": 605, "changes": [0, 14], "scale": [0.5, 0.6] }
       ]
     },
     {
@@ -54,8 +54,8 @@
       "checks": [
         { "t": 4, "scale": [0.5, 0.5] },
         { "t": 7, "scale": [0.5, 0.5], "extraStep": true },
-        { "t": 607, "scale": [0.5, 0.5], "extraStep": true },
-        { "from": 7, "to": 607, "changes": [0, 3], "scale": [0.5, 0.6] }
+        { "t": 607, "scale": [0.5, 0.5] },
+        { "from": 7, "to": 607, "changes": [0, 14], "scale": [0.5, 0.6] }
       ]
     },
     {
@@ -110,7 +110,7 @@
       "checks": [
         { "t": 10, "extraStep": true },
         { "t": 10.2, "scale": [0.5, 0.5], "extraStep": false, "reason": "ExtraStepOff" },
-        { "from": 10.2, "to": 300, "changes": [0, 2], "scale": [0.5, 0.6], "extraStep": false },
+        { "from": 10.2, "to": 300, "changes": [0, 10], "scale": [0.5, 0.6], "extraStep": false },
         { "t": 300, "scale": [0.5, 0.5] }
       ]
     },
@@ -301,11 +301,11 @@
       ]
     },
     {
-      "name": "33.5 ms whatever is drawn, from a starting scale of 0.8",
+      "name": "33.5 ms whatever is drawn, from a starting scale of 0.8: up to 1",
       "config": { "startScale": 0.8 },
       "device": { "fixed": 2.01, "pixels": 0, "vsync": "off" },
       "checks": [
-        { "t": 20, "scale": [0.8, 0.8], "reason": "NotPixelBound" },
+        { "t": 20, "scale": [1, 1], "reason": "NotPixelBound" },
         { "from": 20, "to": 900, "changes": [0, 0] }
       ]
     },
@@ -394,14 +394,14 @@
       ]
     },
     {
-      "name": "it should fit only below the floor, and pixels do help: it stays at the last step",
+      "name": "it should fit only below the floor, and pixels do help: it stays at the floor",
       "config": { "extraStep": true },
       "device": { "fixed": 1.2, "pixels": 3.3 },
       "checks": [
         { "t": 12, "scale": [0.5, 0.5], "extraStep": true },
         { "from": 0, "to": 600, "reasons": { "NotPixelBound": [0, 1] } },
-        { "from": 12, "to": 600, "changes": [0, 3], "scale": [0.5, 0.6] },
-        { "t": 600, "scale": [0.5, 0.5], "extraStep": true }
+        { "from": 12, "to": 600, "changes": [0, 14], "scale": [0.5, 0.6] },
+        { "t": 600, "scale": [0.5, 0.5] }
       ]
     },
     {
@@ -426,9 +426,9 @@
       "config": { "extraStep": true, "stepsWithoutGain": 1 },
       "device": { "pixels": 5 },
       "checks": [
-        { "t": 60, "scale": [0.5, 0.5], "extraStep": true },
+        { "t": 60, "scale": [0.5, 0.5] },
         { "from": 0, "to": 600, "reasons": { "NotPixelBound": [0, 1] } },
-        { "t": 600, "scale": [0.5, 0.5], "extraStep": true }
+        { "t": 600, "scale": [0.5, 0.5] }
       ]
     },
     {
@@ -437,8 +437,8 @@
       "device": { "pixels": 5 },
       "events": [{ "t": 60, "device": { "pixels": 25 } }],
       "checks": [
-        { "from": 10, "to": 300, "changes": [0, 3], "scale": [0.5, 0.6] },
-        { "t": 300, "scale": [0.5, 0.5], "extraStep": true }
+        { "from": 10, "to": 300, "changes": [0, 14], "scale": [0.5, 0.6] },
+        { "t": 300, "scale": [0.5, 0.5] }
       ]
     },
     {
@@ -491,7 +491,7 @@
       "device": { "pixels": 6.25 },
       "checks": [
         { "t": 10, "scale": [0.5, 0.5] },
-        { "from": 10, "to": 600, "changes": [0, 2], "scale": [0.5, 0.6] },
+        { "from": 10, "to": 600, "changes": [0, 12], "scale": [0.5, 0.6] },
         { "t": 600, "scale": [0.5, 0.5] }
       ]
     },
@@ -515,7 +515,7 @@
       ],
       "checks": [
         { "t": 10, "scale": [0.375, 0.375] },
-        { "from": 10, "to": 300, "changes": [0, 2], "scale": [0.375, 0.475] },
+        { "from": 10, "to": 300, "changes": [0, 10], "scale": [0.375, 0.475] },
         { "t": 300, "scale": [0.375, 0.375] },
         { "t": 345, "scale": [1, 1] }
       ]
@@ -652,30 +652,30 @@
     {
       "name": "too slow at any scale: the lowest state is remembered after 30 s there, once it is confirmed",
       "config": { "extraStep": true },
-      "device": { "pixels": 5 },
+      "device": { "pixels": 8, "extraSaves": 0.4 },
       "checks": [
         { "from": 0, "to": 30, "remembered": { "scale": [1, 1] } },
         { "t": 30, "scale": [0.5, 0.5], "remembered": { "scale": [1, 1], "extraStep": false, "held": false } },
-        { "t": 70, "remembered": { "scale": [0.5, 0.5], "extraStep": true, "held": true } },
+        { "t": 90, "remembered": { "scale": [0.5, 0.5], "extraStep": true, "held": true } },
         { "t": 300, "scale": [0.5, 0.5], "remembered": { "scale": [0.5, 0.5], "extraStep": true, "held": true } }
       ]
     },
     {
-      "name": "too slow at any scale after a load: the 30 s start when the time after the load is over",
+      "name": "too slow at any scale after a load: the 30 s start when the load is over and it is confirmed",
       "device": { "pixels": 5 },
       "events": [{ "t": 1, "load": true }],
       "checks": [
         { "t": 60, "scale": [0.5, 0.5], "remembered": { "scale": [1, 1], "held": false } },
-        { "t": 65, "remembered": { "scale": [0.5, 0.5], "held": true } }
+        { "t": 90, "remembered": { "scale": [0.5, 0.5], "held": true } }
       ]
     },
     {
       "name": "too slow at any scale, from a remembered lowest state: it keeps its old age until it is confirmed",
       "config": { "extraStep": true },
-      "device": { "pixels": 5 },
+      "device": { "pixels": 8, "extraSaves": 0.4 },
       "events": [{ "t": 0, "restore": { "scale": 0.5, "extraStep": true, "ageS": 3600 } }],
       "checks": [
-        { "from": 0, "to": 300, "changes": [0, 3], "scale": [0.5, 0.6] },
+        { "from": 0, "to": 300, "changes": [0, 10], "scale": [0.5, 0.6] },
         { "t": 30, "remembered": { "scale": [0.5, 0.5], "extraStep": true, "held": false } },
         { "t": 300, "scale": [0.5, 0.5], "remembered": { "scale": [0.5, 0.5], "extraStep": true, "held": true } }
       ]
@@ -693,11 +693,11 @@
     {
       "name": "too slow at any scale, with a reset: still remembered",
       "config": { "extraStep": true },
-      "device": { "pixels": 5 },
+      "device": { "pixels": 8, "extraSaves": 0.4 },
       "events": [{ "t": 10, "reset": true }],
       "checks": [
         { "t": 38, "remembered": { "scale": [1, 1], "held": false } },
-        { "t": 75, "scale": [0.5, 0.5], "remembered": { "scale": [0.5, 0.5], "extraStep": true, "held": true } }
+        { "t": 100, "scale": [0.5, 0.5], "remembered": { "scale": [0.5, 0.5], "extraStep": true, "held": true } }
       ]
     },
     {
@@ -774,12 +774,12 @@
       ]
     },
     {
-      "name": "too slow at any scale in whole refreshes, where one step up from the floor costs nothing",
+      "name": "too slow at any scale in whole refreshes, where one step up from the floor costs nothing: it is kept",
       "device": { "pixels": 8.2, "vsync": "whole" },
       "checks": [
-        { "t": 60, "scale": [0.5, 0.5] },
-        { "from": 60, "to": 600, "changes": [0, 0] },
-        { "t": 600, "remembered": { "scale": [0.5, 0.5], "held": true } }
+        { "t": 60, "scale": [0.6, 0.6] },
+        { "from": 60, "to": 600, "changes": [0, 10] },
+        { "t": 600, "scale": [0.6, 0.6], "remembered": { "scale": [0.6, 0.6], "held": true } }
       ]
     },
     {
@@ -856,15 +856,15 @@
         { "t": 12, "everyS": 18, "times": 33, "device": { "fixed": 2.01 } },
         { "t": 18, "everyS": 18, "times": 33, "device": { "fixed": 0.5 } }
       ],
-      "checks": [{ "from": 0, "to": 600, "changes": [0, 20] }]
+      "checks": [{ "from": 0, "to": 600, "changes": [0, 30] }]
     },
     {
       "name": "too slow at any scale, and an extra step that is offered later: the new lowest state has to be confirmed too",
       "device": { "pixels": 8, "extraSaves": 0.4 },
-      "events": [{ "t": 60, "allowExtraStep": true }],
+      "events": [{ "t": 100, "allowExtraStep": true }],
       "checks": [
-        { "t": 96, "scale": [0.5, 0.5], "extraStep": true, "remembered": { "scale": [0.5, 0.5], "extraStep": false, "held": true } },
-        { "t": 150, "remembered": { "scale": [0.5, 0.5], "extraStep": true, "held": true } }
+        { "t": 145, "scale": [0.5, 0.5], "extraStep": true, "remembered": { "scale": [0.5, 0.5], "extraStep": false, "held": true } },
+        { "t": 200, "remembered": { "scale": [0.5, 0.5], "extraStep": true, "held": true } }
       ]
     },
     {
@@ -886,11 +886,211 @@
       "name": "the extra step is withdrawn at the confirmed lowest state: the new lowest state has to be confirmed too",
       "config": { "extraStep": true },
       "device": { "pixels": 12, "extraSaves": 0.4 },
-      "events": [{ "t": 60, "allowExtraStep": false }],
+      "events": [{ "t": 100, "allowExtraStep": false }],
       "checks": [
-        { "t": 60, "remembered": { "scale": [0.5, 0.5], "extraStep": true, "held": true } },
-        { "t": 95, "scale": [0.5, 0.5], "remembered": { "scale": [0.5, 0.5], "extraStep": false, "held": false } },
-        { "t": 150, "remembered": { "scale": [0.5, 0.5], "extraStep": false, "held": true } }
+        { "t": 100, "remembered": { "scale": [0.5, 0.5], "extraStep": true, "held": true } },
+        { "t": 145, "scale": [0.5, 0.5], "remembered": { "scale": [0.5, 0.5], "extraStep": false, "held": false } },
+        { "t": 200, "remembered": { "scale": [0.5, 0.5], "extraStep": false, "held": true } }
+      ]
+    },
+    {
+      "name": "a slow start, 33.5 ms whatever is drawn, and one slow half second from 12 s",
+      "device": { "fixed": 4.2, "pixels": 0, "vsync": "off" },
+      "events": [
+        { "t": 1.5, "device": { "fixed": 2.01 } },
+        { "t": 12, "device": { "fixed": 3.6 } },
+        { "t": 12.5, "device": { "fixed": 2.01 } }
+      ],
+      "checks": [
+        { "t": 150, "scale": [1, 1] },
+        { "from": 150, "to": 600, "changes": [0, 0] },
+        { "from": 0, "to": 600, "remembered": { "scale": [1, 1] } }
+      ]
+    },
+    {
+      "name": "a slow start, 33.5 ms whatever is drawn, and one slow half second from 13 s",
+      "device": { "fixed": 4.2, "pixels": 0, "vsync": "off" },
+      "events": [
+        { "t": 1.5, "device": { "fixed": 2.01 } },
+        { "t": 13, "device": { "fixed": 3.6 } },
+        { "t": 13.5, "device": { "fixed": 2.01 } }
+      ],
+      "checks": [
+        { "t": 150, "scale": [1, 1] },
+        { "from": 150, "to": 600, "changes": [0, 0] },
+        { "from": 0, "to": 600, "remembered": { "scale": [1, 1] } }
+      ]
+    },
+    {
+      "name": "a slow start, 33.5 ms whatever is drawn, and one slow half second from 14.5 s",
+      "device": { "fixed": 4.2, "pixels": 0, "vsync": "off" },
+      "events": [
+        { "t": 1.5, "device": { "fixed": 2.01 } },
+        { "t": 14.5, "device": { "fixed": 3.6 } },
+        { "t": 15, "device": { "fixed": 2.01 } }
+      ],
+      "checks": [
+        { "t": 150, "scale": [1, 1] },
+        { "from": 150, "to": 600, "changes": [0, 0] },
+        { "from": 0, "to": 600, "remembered": { "scale": [1, 1] } }
+      ]
+    },
+    {
+      "name": "one re-test does not confirm the lowest state, two that agree do",
+      "config": { "retestAfterS": 20 },
+      "device": { "pixels": 5 },
+      "checks": [
+        { "t": 60, "scale": [0.5, 0.5], "remembered": { "scale": [1, 1], "held": false } },
+        { "t": 120, "scale": [0.5, 0.5], "remembered": { "scale": [0.5, 0.5], "held": true } }
+      ]
+    },
+    {
+      "name": "confirmed at the lowest state, then 33.5 ms whatever is drawn, without a reset: back at 1, and no longer held",
+      "device": { "pixels": 5 },
+      "events": [{ "t": 100, "device": { "fixed": 2.01, "pixels": 0, "vsync": "off" } }],
+      "checks": [
+        { "t": 100, "scale": [0.5, 0.5], "remembered": { "scale": [0.5, 0.5], "held": true } },
+        { "t": 300, "scale": [1, 1], "remembered": { "scale": [0.5, 1], "held": false } }
+      ]
+    },
+    {
+      "name": "too slow at any scale: the re-tests get rare, but do not stop",
+      "config": { "retestMaxS": 40 },
+      "device": { "pixels": 5 },
+      "checks": [
+        { "from": 0, "to": 300, "reasons": { "Retest": [4, 10] } },
+        { "from": 300, "to": 900, "reasons": { "Retest": [8, 16] } },
+        { "t": 900, "scale": [0.5, 0.5] }
+      ]
+    },
+    {
+      "name": "too slow in whole refreshes, with a reset every 10.5 s: never sent up to 1",
+      "device": { "fixed": 1.25, "pixels": 7.25, "vsync": "whole" },
+      "events": [{ "t": 60, "everyS": 10.5, "times": 50, "reset": true }],
+      "checks": [{ "from": 60, "to": 600, "scale": [0.5, 0.7] }]
+    },
+    {
+      "name": "fits at 0.70, then a new scene at 33.5 ms whatever is drawn",
+      "device": { "pixels": 2, "vsync": "off" },
+      "events": [
+        { "t": 60, "reset": true },
+        { "t": 60, "device": { "fixed": 2.01, "pixels": 0, "vsync": "off" } }
+      ],
+      "checks": [
+        { "t": 60, "scale": [0.65, 0.75] },
+        { "t": 120, "scale": [1, 1] },
+        { "from": 120, "to": 600, "changes": [0, 0] }
+      ]
+    },
+    {
+      "name": "33.5 ms whatever is drawn, from a remembered 0.6",
+      "device": { "fixed": 2.01, "pixels": 0, "vsync": "off" },
+      "events": [{ "t": 0, "restore": { "scale": 0.6, "extraStep": false, "ageS": 60 } }],
+      "checks": [{ "t": 60, "scale": [1, 1] }]
+    },
+    {
+      "name": "33.5 ms whatever is drawn, from a remembered floor, with an extra step that is not on",
+      "config": { "extraStep": true },
+      "device": { "fixed": 2.01, "pixels": 0, "vsync": "off" },
+      "events": [{ "t": 0, "restore": { "scale": 0.5, "extraStep": false, "ageS": 60 } }],
+      "checks": [{ "t": 60, "scale": [1, 1], "extraStep": false }]
+    },
+    {
+      "name": "33.5 ms whatever is drawn, from a remembered extra step that comes first",
+      "config": { "extraStep": true, "extraStepFirst": true },
+      "device": { "fixed": 2.01, "pixels": 0, "vsync": "off" },
+      "events": [{ "t": 0, "restore": { "scale": 1, "extraStep": true, "ageS": 60 } }],
+      "checks": [{ "t": 60, "scale": [1, 1], "extraStep": false }]
+    },
+    {
+      "name": "one long frame in every half second",
+      "device": { "pixels": 0.4 },
+      "events": [{ "t": 5, "everyS": 0.5, "times": 100, "frames": { "count": 1, "intervalMs": 300 } }],
+      "checks": [{ "from": 0, "to": 60, "changes": [0, 0], "scale": [1, 1] }]
+    },
+    {
+      "name": "a limit that came back four times, a restore, once more, and then pixel-bound content",
+      "device": { "fixed": 0.5, "pixels": 0, "vsync": "off" },
+      "events": [
+        { "t": 10, "everyS": 82, "times": 5, "device": { "fixed": 2.01 } },
+        { "t": 22, "everyS": 82, "times": 5, "device": { "fixed": 0.5 } },
+        { "t": 330, "restore": { "scale": 1, "extraStep": false, "ageS": 0 } },
+        { "t": 355, "device": { "fixed": 0, "pixels": 2 } }
+      ],
+      "checks": [
+        { "t": 350, "scale": [1, 1] },
+        { "t": 375, "scale": [0.5, 0.8] }
+      ]
+    },
+    {
+      "name": "a limit that came back five times, 65 s on time, and then pixel-bound content",
+      "device": { "fixed": 0.5, "pixels": 0, "vsync": "off" },
+      "events": [
+        { "t": 10, "everyS": 82, "times": 5, "device": { "fixed": 2.01 } },
+        { "t": 22, "everyS": 82, "times": 5, "device": { "fixed": 0.5 } },
+        { "t": 420, "device": { "fixed": 0, "pixels": 2 } }
+      ],
+      "checks": [
+        { "t": 420, "scale": [1, 1] },
+        { "t": 440, "scale": [0.5, 0.8] }
+      ]
+    },
+    {
+      "name": "a limit that comes and goes: 8 s on time, 4 s at 33.5 ms, 50 times",
+      "device": { "fixed": 0.5, "pixels": 0, "vsync": "off" },
+      "events": [
+        { "t": 8, "everyS": 12, "times": 50, "device": { "fixed": 2.01 } },
+        { "t": 12, "everyS": 12, "times": 49, "device": { "fixed": 0.5 } }
+      ],
+      "checks": [{ "from": 0, "to": 600, "changes": [0, 22] }]
+    },
+    {
+      "name": "too slow at any scale after a load that counts for 60 s: confirmed sooner, but nothing of that time counts",
+      "config": { "afterLoadS": 60 },
+      "device": { "pixels": 5 },
+      "events": [{ "t": 1, "load": true }],
+      "checks": [
+        { "t": 72, "scale": [0.5, 0.5], "remembered": { "scale": [1, 1], "held": false } },
+        { "t": 140, "remembered": { "scale": [0.5, 0.5], "held": true } }
+      ]
+    },
+    {
+      "name": "confirmed where a climb ended, then a much heavier scene: the lowest state has to be confirmed too",
+      "device": { "pixels": 8.2, "vsync": "whole" },
+      "events": [{ "t": 110, "device": { "pixels": 20 } }],
+      "checks": [
+        { "t": 110, "scale": [0.6, 0.6], "remembered": { "scale": [0.6, 0.6], "held": true } },
+        { "t": 148, "scale": [0.5, 0.5], "remembered": { "scale": [0.6, 0.6] } }
+      ]
+    },
+    {
+      "name": "confirmed at the lowest state, then a lighter scene that misses a window now and then",
+      "device": { "pixels": 5 },
+      "events": [
+        { "t": 100, "device": { "pixels": 0.4 } },
+        { "t": 130, "everyS": 10, "times": 20, "frames": { "count": 5, "intervalMs": 33.333333333333336 } }
+      ],
+      "checks": [{ "t": 320, "scale": [1, 1], "remembered": { "scale": [0.5, 0.5], "held": true } }]
+    },
+    {
+      "name": "too slow for five minutes, a minute on time, then a slow spell and 33.5 ms whatever is drawn",
+      "device": { "pixels": 5 },
+      "events": [
+        { "t": 300, "device": { "pixels": 0.4 } },
+        { "t": 380, "device": { "pixels": 0, "fixed": 4.2, "vsync": "off" } },
+        { "t": 381, "device": { "fixed": 2.01 } }
+      ],
+      "checks": [
+        { "t": 380, "scale": [1, 1] },
+        { "t": 440, "scale": [1, 1] }
+      ]
+    },
+    {
+      "name": "mostly fixed cost, and a climb in which every step costs a little: it stays at 1",
+      "device": { "fixed": 2, "pixels": 0.9, "vsync": "off" },
+      "checks": [
+        { "t": 90, "scale": [1, 1] },
+        { "from": 90, "to": 600, "changes": [0, 0] }
       ]
     }
   ]

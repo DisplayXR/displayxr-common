@@ -209,7 +209,7 @@ struct Device {
 dxr::AutoRenderScaleConfig ReadConfig(const Json& j)
 {
     j.only({"floor", "startScale", "extraStep", "extraStepFirst", "targetRatio", "gainThreshold", "stepsWithoutGain",
-            "worseBy", "onTimeS", "onTimeAgainS", "retestAfterS", "rememberAfterS", "afterLoadS", "afterLoadWaitS", "minWaitS", "maxWaitS", "minPeriodMs", "stateExpiryS"});
+            "worseBy", "onTimeS", "onTimeAgainS", "retestAfterS", "retestMaxS", "rememberAfterS", "afterLoadS", "afterLoadWaitS", "minWaitS", "maxWaitS", "minPeriodMs", "stateExpiryS"});
     dxr::AutoRenderScaleConfig c;
     const auto num = [&](const char* key, double& out) {
         if (const Json* v = j.find(key)) out = v->num();
@@ -222,6 +222,7 @@ dxr::AutoRenderScaleConfig ReadConfig(const Json& j)
     num("onTimeS", c.onTimeS);
     num("onTimeAgainS", c.onTimeAgainS);
     num("retestAfterS", c.retestAfterS);
+    num("retestMaxS", c.retestMaxS);
     num("rememberAfterS", c.rememberAfterS);
     num("afterLoadS", c.afterLoadS);
     num("afterLoadWaitS", c.afterLoadWaitS);
@@ -563,13 +564,18 @@ int UnitTests()
         failed += Expect(p.frames(1, ok), "also during a pause");
     }
     {
-        // The device gets slower just when the re-test begins, and is so for a while after it.
+        // The device gets slower just when a re-test begins, and is so for a while after it, twice.
         Player p;
         p.frames(16, 70.0);
-        const bool tested = p.until(Ctl::Reason::Retest, 33.5) && p.until(Ctl::Reason::RaiseFailed, 70.0);
-        p.frames(60, 70.0);
+        bool tested = true;
+        for (int i = 0; i < 2; i++) {
+            tested &= p.until(Ctl::Reason::Retest, 33.5) && p.until(Ctl::Reason::RaiseFailed, 70.0);
+            p.frames(60, 70.0);
+        }
+        p.frames(1000, 33.5);
+        failed += Expect(tested && p.ctl.scale() < 1.0f && !p.ctl.stateToSave().held, "slow spells during the re-tests do not confirm");
         p.frames(3000, 33.5);
-        failed += Expect(tested && p.ctl.scale() == 1.0f, "a slow spell during the re-test does not confirm the last step");
+        failed += Expect(tested && p.ctl.scale() == 1.0f, "and the next re-test sends the scale back up");
     }
     {
         // A reset in the middle of the climb: 1 is still where it has to go.

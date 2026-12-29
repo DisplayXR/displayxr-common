@@ -67,37 +67,47 @@
  * Lowering is over when the frames have been on time for onTimeS (2 s). Until then a miss
  * belongs to the lowering that is under way; after that it is a new start (new s0, t0).
  *
- * NOT PIXEL-BOUND. When lowering does not pay, the scale (and the extra step) goes back to
- * s0 at once (Reason::NotPixelBound), and the longer of t0 and the last t becomes ta, the
- * interval to live with. It is NOT retried on a timer, since each try is a visible loss of
- * sharpness that buys nothing.
- * Lowering starts again when two windows in a row are more than worseBy (20 %) longer
- * than ta, or once this state has ended. It ends
+ * NOT PIXEL-BOUND. When lowering does not pay, the scale climbs back up (below), and the
+ * longest of t0 and the intervals measured since that verdict becomes ta, the interval to
+ * live with. Lowering is NOT retried on a timer, since each try is a visible loss of
+ * sharpness that buys nothing. It starts again when two windows in a row are more than
+ * worseBy (20 %) longer than ta, or once this state has ended. It ends
  *   - when the frames have been on time for onTimeS (2 s) without a miss: the limit is gone.
  *     From the second such verdict on it takes onTimeAgainS (10 s), doubled by every
  *     further one, up to maxWaitS, so that a limit that comes and goes does not make the
- *     scale go up and down with it. Only restore() starts this over;
+ *     scale go up and down with it. Only restore() starts this over. The price: after
+ *     many verdicts, content that IS pixel-bound can stay at scale 1 and miss frames, until
+ *     there have been up to maxWaitS of frames on time or it is worseBy longer than ta;
  *   - when a raise has held: ta was measured at another scale;
  *   - at reset().
  *
+ * THE CLIMB is the only way up after that verdict, and it does not end at s0 but at 1, with
+ * the extra step off: s0 can be a leftover of another scene or another day.
+ *   - It goes in raise steps of 0.10 (or the extra step off), with no wait but the settle
+ *     frames and one window at each step.
+ *   - A step up costs something when the interval is longer than at the step before it, by
+ *     so much that going back down would gain gainThreshold (7 %) or more. One that does
+ *     not is kept.
+ *   - When two windows in a row (and their mean) say that a step costs something, the climb
+ *     ends: back to the last state that was kept (Reason::RaiseFailed).
+ *
  * THE RE-TEST. A slow spell at the wrong moment (t0 was measured in it) looks like
- * lowering that pays, and a remembered last step can come from another day. So the last
- * step is tested once if frames still miss there: retestAfterS (10 s) after it was reached,
- * two misses in a row take the scale ONE step up (0.10, or the extra step off;
- * Reason::Retest). That stutters less than a jump on a device that really is slow. The
- * mean of the last two windows at the last step is the reference, and two windows are
- * taken after the step. If their mean is
- *   - longer by gainThreshold (7 %) or more: the last step is worth it. The scale goes back
- *     to it (Reason::RaiseFailed). If the first window there is shorter again by the same
- *     factor, it is CONFIRMED: no more tests;
- *   - else the verdict is "not pixel-bound", and the scale climbs all the way up in steps of
- *     0.10 (Reason::NotPixelBound), with no wait but the settle frames and one window at
- *     each. Two windows in a row that are longer than the reference by gainThreshold end
- *     the climb: back to the last step, as above (vsync had hidden the cost of one step).
- * A window on time in between becomes the reference. After a test that confirmed nothing
- * the next one comes after another retestAfterS.
- * The test is due again after reset(), loaded(), restore() and allowExtraStep() with a new
- * value, and when lowering starts anew after frames that were on time.
+ * lowering that pays, or like a step that costs something. So wherever the scale rests
+ * below 1 (or with the extra step on) and frames still miss, at the last step or where a
+ * climb ended, it is tested from time to time: retestAfterS (10 s) after it got there, two
+ * misses in a row start a climb (Reason::Retest). Its first step is judged by the mean of
+ * two windows. That stutters less than a jump on a device that really is slow.
+ *   - The step costs something: back down (Reason::RaiseFailed). If the first window there
+ *     is shorter again by gainThreshold, the test says that it is worth being here. TWO
+ *     such tests at the same state CONFIRM it. If it is not shorter again, the test says
+ *     nothing;
+ *   - It does not: the verdict is "not pixel-bound", and the climb goes on. If that state is
+ *     the remembered one, it is no longer held.
+ *   - The wait for the next test doubles after every climb that a step has ended, up to
+ *     retestMaxS (10 min), also when the state is confirmed: a wrong answer always ends.
+ *   - reset(), loaded(), restore() and allowExtraStep() with a new value start all of this
+ *     over. So does new lowering, but the wait only if the frames had been on time for
+ *     onTimeAgainS in one piece.
  *
  * RAISING. Vsync hides how much time is left over, so a raise is a trial.
  *   - After a wait on time, minWaitS (4 s) at first, the scale goes one step up.
@@ -113,10 +123,9 @@
  *
  * A NEW SCENE (reset()) KEEPS the scale, starts the wait over and judges afresh. Going back
  * to 1 would show a slower GPU's user a sharp, stuttering second at every scene; from the
- * kept scale a lighter scene climbs in a few small steps instead. If lowering was under way
- * and not decided, the scale it began at is not forgotten: "not pixel-bound" still goes
- * back to that one, however many resets come in between. (For a re-test or a climb that is
- * cut short it is 1.)
+ * kept scale a lighter scene climbs in a few small steps instead. A reset in the
+ * middle of lowering or of a climb does no harm: the way up is the climb, which does
+ * not depend on where lowering began.
  *
  * AFTER A LOAD the frames can be slow for many seconds while the GPU speeds up. loaded()
  * is reset() for that moment. For afterLoadS (30 s) after it, misses lower the scale at
@@ -133,11 +142,11 @@
  * without a miss or a change. Time within afterLoadS of a load does not count.
  * Until a state has held like that it is the one the controller started from, with
  * held = false: then leave what is stored, and its age, as they are.
- * The last step need not be on time: a device that misses frames even there would
- * otherwise start at full scale, and stutter, every time. To have stayed there for
- * rememberAfterS is enough, but only once the re-test has confirmed it, and counted from
- * then. That also holds for a last step that was restored: until it is confirmed it
- * keeps its old age.
+ * A state that misses frames can be remembered too, because a device that is too slow at
+ * any scale would otherwise start at full scale, and stutter, every time. But only once
+ * the re-tests have confirmed it, and rememberAfterS after the last of them. That also
+ * holds for a state that was restored: until it is confirmed it keeps its old age. When a
+ * later re-test says that it is not worth being there, held becomes false again.
  *
  * WHEN THE APP MUST CALL pause(), because something other than the drawing decides the
  * frame rate:
@@ -168,7 +177,8 @@ struct AutoRenderScaleConfig {
     double worseBy = 0.20;           //!< then lower again only when the interval grew by this
     double onTimeS = 2.0;            //!< on time this long: lowering, or "not pixel-bound" (the first time), is over
     double onTimeAgainS = 10.0;      //!< the same for "not pixel-bound" from its second time in a run on
-    double retestAfterS = 10.0;      //!< at the last step and still missing: is it worth being there?
+    double retestAfterS = 10.0;      //!< at rest below 1 and still missing: is it worth being there?
+    double retestMaxS = 600.0;       //!< the wait doubles after every one that said yes, up to this
     double minWaitS = 4.0;           //!< on target before a raise...
     double maxWaitS = 60.0;          //!< ...doubling up to this
     double rememberAfterS = 30.0;    //!< on time (or at the last step) this long: worth remembering
@@ -192,8 +202,8 @@ public:
         Missed,         //!< frames were missed: lowered (or the extra step came on)
         RaiseTrial,     //!< on time for long enough: raised, on trial
         RaiseFailed,    //!< the trial (or a re-test) did worse: back to where it came from
-        NotPixelBound,  //!< lowering did not pay: back to where it began, or a step on the way up
-        Retest,         //!< still missing frames at the last step: one step up, to see if it matters
+        NotPixelBound,  //!< lowering did not pay, or a step up cost nothing: one step up
+        Retest,         //!< still missing frames below 1: one step up, to see if it matters
         Restored,       //!< restore() used a remembered state
         Reset,          //!< reset(): the scale is kept
         ExtraStepOff,   //!< allowExtraStep(false) while it was on
@@ -209,7 +219,7 @@ public:
     struct SavedState {
         float scale = 1.0f;
         bool extraStep = false;
-        bool held = false;  //!< it has held since the start or restore(): save it (age 0)
+        bool held = false;  //!< it has held since the start or restore(), and still counts: save it (age 0)
     };
 
     explicit AutoRenderScale(const Config& config = Config());
@@ -251,7 +261,7 @@ public:
     //! This state is still being tried out (a raise on trial, lowering that has not paid
     //! yet, or a re-test). For what to remember, use stateToSave().
     bool onTrial() const { return trial_ || (lowering_ && !decided_) || climb_; }
-    //! Lowering did not pay here: missing frames are accepted (see "lowering must pay").
+    //! Lowering did not pay: missing frames are accepted (see "lowering must pay").
     bool notPixelBound() const { return notPixelBound_; }
 
     static const char* reasonName(Reason reason);
@@ -276,7 +286,9 @@ private:
     bool afterLoad() const { return lastS_ < loadUntilS_; }
     void raiseFailed();
     bool climb(bool missing, double seconds);
-    void stopClimb();
+    bool startClimb(double ms, Reason reason);
+    bool retestDue() const;
+    void forgetTests();
     void notPixelBound(double acceptedMs);
     State raisedOnce(int steps) const;
     bool moveTo(State to, Reason reason);
@@ -313,20 +325,22 @@ private:
     double loadUntilS_ = kNever;
 
     // Lowering
-    bool lowering_ = false;     // since start_, and not on time for onTimeS yet
+    bool lowering_ = false;     // it began, and not on time for onTimeS yet
     bool decided_ = false;      // the last step was reached, and it was worth it
-    State start_;
     double startMs_ = 0.0;      // t0
     double fitScale_ = 1.0;     // sp, before rounding
     double stepMs_ = 0.0;       // the interval at the step before
     int noGain_ = 0;            // steps in a row without a gain
-    bool unproven_ = false;     // reset() came before it was decided: start_ is still where it began
-    double lastStepS_ = 0.0;    // at the last step, on time or not
-    bool confirmed_ = false;    // the re-test showed that the last step is worth it
-    bool climb_ = false;        // the re-test, and the way up if nothing gets worse
-    double climbMs_ = 0.0;      // ...and the interval that may not get worse
-    double worseMs_ = 0.0;      // ...and the one that did, until it is confirmed (0 = none)
+    double restS_ = 0.0;        // at this state, on time or not
+    int agreed_ = 0;            // re-tests in a row that say it is worth being here
+    double retestWaitS_ = 10.0;
+    bool wasOnTime_ = false;    // for onTimeAgainS, since lowering last began
+    double worseMs_ = 0.0;      // the interval one step up, until the next window here (0 = none)
+    bool climb_ = false;        // on the way up, for as long as nothing gets worse
+    bool retest_ = false;       // ...the first step of it
     State climbFrom_;
+    State kept_;                // ...the last step that cost nothing
+    double keptMs_ = 0.0;
     bool notPixelBound_ = false;
     double limitGoneS_ = 2.0;   // on time this long ends it...
     double nextLimitGoneS_ = 2.0;  // ...and this long after the next verdict

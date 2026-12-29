@@ -12,6 +12,7 @@ namespace dxr {
 namespace {
 
 constexpr int kStepsPerUnit = 20;       // steps of 0.05
+constexpr int kConfirmed = 2;            // re-tests that agree
 constexpr int kMaxIdx = 20;             // 1.0
 constexpr int kWindowFrames = 30;
 constexpr double kWindowMs = 500.0;     // a slow device closes a window on time...
@@ -29,6 +30,7 @@ AutoRenderScale::AutoRenderScale(const Config& config) : cfg_(config)
     floorIdx_ = static_cast<int>(std::floor(cfg_.floor * kStepsPerUnit + 1e-4));
     extraAllowed_ = cfg_.extraStep;
     nextLimitGoneS_ = cfg_.onTimeS;
+    forgetTests();
     at_.idx = indexOf(cfg_.startScale);
     saved_ = {scale(), false, false};
     last_.previous = scale();
@@ -84,12 +86,9 @@ void AutoRenderScale::reset()
     coarse_ = true;
     trial_ = false;
     raised_ = false;
-    // What lowering has not decided yet stays open, with the scale it began at.
-    if (lowering_ && !decided_) unproven_ = true;
-    stopClimb();
-    confirmed_ = false;
-    worseMs_ = 0.0;
-    lastStepS_ = 0.0;
+    climb_ = false;
+    forgetTests();
+    restS_ = 0.0;
     lowering_ = false;
     decided_ = false;
     notPixelBound_ = false;
@@ -109,7 +108,6 @@ bool AutoRenderScale::restore(float scale, bool extraStep, double ageSeconds)
     at_.idx = indexOf(use ? static_cast<double>(scale) : cfg_.startScale);
     at_.extra = use && extraStep && extraAllowed_ && (cfg_.extraStepFirst || at_.idx == floorIdx_);
     reset();
-    unproven_ = false;
     nextLimitGoneS_ = cfg_.onTimeS;
     saved_ = {this->scale(), at_.extra, false};
     setLast(fromIdx, use ? Reason::Restored : Reason::Start);
@@ -122,18 +120,12 @@ void AutoRenderScale::allowExtraStep(bool on)
     if (on == extraAllowed_) return;
     extraAllowed_ = on;
     // The last step is another one now: what was shown about the old one does not count.
-    stopClimb();
-    if (at_.idx <= floorIdx_ && !lowering_ && !confirmed_ && !notPixelBound_ && !unproven_) {
-        unproven_ = true;
-        start_ = State{kMaxIdx, false};
-    }
-    lastStepS_ = 0.0;
+    if (climb_) climb_ = notPixelBound_ = false;
+    forgetTests();
+    restS_ = 0.0;
     decided_ = false;
-    confirmed_ = false;
-    worseMs_ = 0.0;
     if (on) return;
     trialFrom_.extra = false;
-    start_.extra = false;
     if (saved_.extraStep) saved_.extraStep = saved_.held = false;  // that state is gone
     if (at_.extra) {
         at_.extra = false;
@@ -148,7 +140,7 @@ bool AutoRenderScale::moveTo(State to, Reason reason)
     badWindows_ = 0;
     stableS_ = 0.0;
     heldS_ = 0.0;
-    lastStepS_ = 0.0;
+    restS_ = 0.0;
     if (to == at_) return false;
     const int fromIdx = at_.idx;
     at_ = to;
@@ -186,44 +178,62 @@ void AutoRenderScale::notPixelBound(double acceptedMs)
     nextLimitGoneS_ = (std::max)(cfg_.onTimeS, (std::min)(cfg_.maxWaitS, next));
 }
 
-//! The re-test ends without a result: the scale is on its way up, and still has to get there.
-void AutoRenderScale::stopClimb()
+void AutoRenderScale::forgetTests()
 {
-    if (!climb_) return;
-    climb_ = false;
-    notPixelBound_ = false;
-    unproven_ = true;
-    start_ = State{kMaxIdx, false};
+    agreed_ = 0;
+    worseMs_ = 0.0;
+    retestWaitS_ = cfg_.retestAfterS;
 }
 
-//! One window of the re-test, or of the climb after it.
+//! From here upward for as long as a step costs nothing; `ms` is the interval here.
+bool AutoRenderScale::startClimb(double ms, Reason reason)
+{
+    lowering_ = false;
+    climb_ = true;
+    retest_ = reason == Reason::Retest;
+    climbFrom_ = kept_ = at_;
+    keptMs_ = ms;
+    return moveTo(raisedOnce(2), reason);
+}
+
+//! One window of the climb (of which the re-test is the first step).
 bool AutoRenderScale::climb(bool missing, double seconds)
 {
-    if (!missing) {
-        climbMs_ = (std::min)(climbMs_, intervalMs_);
-        stableS_ += seconds;
-    } else {
-        stableS_ = 0.0;
-    }
-    const double limitMs = climbMs_ * (1.0 + cfg_.gainThreshold);
+    stableS_ = missing ? 0.0 : stableS_ + seconds;
+    const auto costs = [&](double ms) { return missing && keptMs_ <= ms * (1.0 - cfg_.gainThreshold); };
     const double meanMs = badWindows_ > 0 ? 0.5 * (lastBadMs_ + intervalMs_) : intervalMs_;
     lastBadMs_ = intervalMs_;
-    if (missing && (!notPixelBound_ || intervalMs_ >= limitMs)) {
+    if (missing && (retest_ || costs(intervalMs_))) {
         if (++badWindows_ < 2) return false;
-        if (meanMs >= limitMs) {
+        if (costs(meanMs)) {
             climb_ = false;
-            notPixelBound_ = false;
+            retestWaitS_ = (std::max)(cfg_.retestAfterS, (std::min)(cfg_.retestMaxS, retestWaitS_ * 2.0));
             worseMs_ = meanMs;
-            return moveTo(climbFrom_, Reason::RaiseFailed);
+            return moveTo(kept_, Reason::RaiseFailed);
         }
     }
     badWindows_ = 0;
-    if (!notPixelBound_) notPixelBound((std::max)(acceptedMs_, meanMs));
+    agreed_ = 0;  // the step cost nothing
+    if (retest_) {
+        retest_ = false;
+        if (saved_.held && saved_.scale == static_cast<float>(scaleOf(climbFrom_.idx)) && saved_.extraStep == climbFrom_.extra)
+            saved_.held = false;  // it was not worth being there
+    }
+    if (notPixelBound_) acceptedMs_ = (std::max)(acceptedMs_, meanMs);
+    else notPixelBound((std::max)(keptMs_, meanMs));
+    kept_ = at_;
+    keptMs_ = meanMs;
     if (at_ == State{kMaxIdx, false}) {
         climb_ = false;
         return false;
     }
     return moveTo(raisedOnce(2), Reason::NotPixelBound);
+}
+
+//! Two windows in a row miss at a state that is not left downward: is it worth being here?
+bool AutoRenderScale::retestDue() const
+{
+    return !(at_ == State{kMaxIdx, false}) && restS_ >= retestWaitS_;
 }
 
 bool AutoRenderScale::frame(const Frame& f)
@@ -280,29 +290,29 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
         if (trialS_ >= kProbationS) {
             trial_ = false;
             notPixelBound_ = false;  // acceptedMs_ belongs to another scale
+            agreed_ = 0;
         }
         stableS_ += seconds;
         hold(seconds);
         return false;
     }
 
-    if (atLastStep()) {
-        lastStepS_ += seconds;
-        if (worseMs_ > 0.0) {
-            // Back from the re-test: was it the scale that made it worse?
-            confirmed_ = worseMs_ >= intervalMs_ * (1.0 + cfg_.gainThreshold);
-            worseMs_ = 0.0;
-        }
-        // It gets no better than this, on time or not. The time after a load does not count.
-        if (confirmed_ && (std::min)(lastStepS_, lastS_ - loadUntilS_) >= cfg_.rememberAfterS) saved_ = {scale(), at_.extra, true};
+    restS_ += seconds;
+    if (worseMs_ > 0.0) {
+        // Back from a step that cost something: was it the scale that made it worse?
+        if (intervalMs_ <= worseMs_ * (1.0 - cfg_.gainThreshold)) ++agreed_;
+        worseMs_ = 0.0;
     }
+    // It gets no better than this, on time or not. The time after a load does not count.
+    if (agreed_ >= kConfirmed && (std::min)(restS_, lastS_ - loadUntilS_) >= cfg_.rememberAfterS)
+        saved_ = {scale(), at_.extra, true};
 
     if (missing) {
         stableS_ = 0.0;
         heldS_ = 0.0;
         if (notPixelBound_ && !(intervalMs_ > acceptedMs_ * (1.0 + cfg_.worseBy))) {
             badWindows_ = 0;
-            return false;
+            return retestDue() && startClimb(intervalMs_, Reason::Retest);
         }
         const double meanMs = 0.5 * (lastBadMs_ + intervalMs_);
         lastBadMs_ = intervalMs_;
@@ -310,29 +320,21 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
         if (raised_ && sinceRaiseS_ < kLateFailS) raiseFailed();
         raised_ = false;
         if (atLastStep() && (!lowering_ || decided_)) {
-            // Nowhere to go. Is it worth being here?
-            if (confirmed_ || lastStepS_ < cfg_.retestAfterS || at_ == State{kMaxIdx, false}) return false;
-            lowering_ = false;
-            unproven_ = false;
-            climb_ = true;
-            climbMs_ = acceptedMs_ = meanMs;
-            climbFrom_ = at_;
-            return moveTo(raisedOnce(2), Reason::Retest);
+            return retestDue() && startClimb(meanMs, Reason::Retest);
         }
         if (!lowering_) {
             lowering_ = true;
             decided_ = false;
-            confirmed_ = false;
+            agreed_ = 0;
+            if (wasOnTime_) forgetTests();
+            wasOnTime_ = false;
             notPixelBound_ = false;
-            if (!unproven_) start_ = at_;
-            unproven_ = false;
             startMs_ = meanMs;
             fitScale_ = scaleOf(at_.idx) / std::sqrt(meanMs / periodMs);
             noGain_ = 0;
         } else if (!decided_ && !loweringPays(meanMs)) {
-            lowering_ = false;
             notPixelBound((std::max)(startMs_, meanMs));
-            return moveTo(start_, Reason::NotPixelBound);
+            return startClimb(meanMs, Reason::NotPixelBound);
         }
         stepMs_ = meanMs;
         if (atLastStep()) {
@@ -344,10 +346,8 @@ bool AutoRenderScale::evaluate(double ratio, double periodMs, double seconds)
     badWindows_ = 0;
     stableS_ += seconds;
     hold(seconds);
-    if (stableS_ >= cfg_.onTimeS) {
-        lowering_ = false;
-        unproven_ = false;
-    }
+    if (stableS_ >= cfg_.onTimeS) lowering_ = false;
+    if (stableS_ >= cfg_.onTimeAgainS) wasOnTime_ = true;
     if (stableS_ >= limitGoneS_) notPixelBound_ = false;  // the limit is gone
     return raise();
 }
@@ -391,7 +391,6 @@ bool AutoRenderScale::raise()
     const double waitS = waitFactor_ * (afterLoad() ? cfg_.afterLoadWaitS : cfg_.minWaitS);
     if ((at_.idx >= kMaxIdx && !at_.extra) || stableS_ < waitS) return false;
     lowering_ = false;
-    unproven_ = false;
     const State to = raisedOnce(coarse_ ? 2 : 1);
     if (raised_) {  // the raise before this one held
         waitFactor_ = (std::max)(1.0, waitFactor_ * 0.5);

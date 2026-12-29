@@ -21,19 +21,22 @@ The header has all of them. These are easy to miss:
    can be a mixture of good and bad frames.
 4. A miss counts as a new start (a new starting scale and interval) only after `onTimeS` on time. Until then it
    belongs to the lowering that is under way.
-5. A reset() or loaded() while lowering is not decided keeps the scale, but not as the new starting scale: "not
-   pixel-bound" still goes back to where lowering began, however many resets come in between.
-6. The re-test: after `retestAfterS` (10 s) at the last step (the floor, plus the extra step if there is one), with frames still
-   missing, one step up (0.10, or the extra step off). If the interval gets longer by `gainThreshold` or more: back
-   down, and if it gets shorter there again, the last step is confirmed. If not: "not pixel-bound", and up in steps of 0.10
-   with one window at each, for as long as the interval stays below that limit; else back to the last step, as above.
-7. The re-test is due again after reset(), loaded(), restore() and a change of allowExtraStep(), and when lowering
-   starts anew after frames that were on time. A last step that was restored is tested like any other.
+5. The way up after "not pixel-bound" is always the climb, also after a reset() or a restore(): steps of 0.10 (or the
+   extra step off), one window at each. It does not end where lowering began, but at 1 or at a step that costs something.
+   A step costs something when the interval gets so much longer than at the step before that going back down gains `gainThreshold`
+   (7 %) or more, in two windows in a row. Then the scale goes back to the last step that was kept.
+6. The re-test: wherever the scale rests below 1 (or with the extra step on) with frames still missing, a climb starts after
+   `retestAfterS` (10 s). Its first step is judged by the mean of two windows. The wait doubles after every climb that a step has
+   ended, up to `retestMaxS` (600 s), and the re-tests never stop.
+7. Two re-tests that agree confirm a state. One agrees if its first step costs something and the interval is shorter by 7 %
+   again after going back. reset(), loaded(), restore(), a change of allowExtraStep() and new lowering start the count
+   over, and the wait too; new lowering only if the frames had been on time for `onTimeAgainS` in one piece.
 8. What to remember comes from the controller (stateToSave()): the last state that was on time for `rememberAfterS`
    (30 s) without a missing window or a change. Until there is one, it is the state the controller started from,
    marked as not held.
-9. The last step need not be on time to be remembered: `rememberAfterS` there is enough, counted from the
-   moment it was confirmed. Until then a restored one is used, but `held` stays false, so it keeps its old age.
+9. A state that misses frames is remembered `rememberAfterS` after the last re-test, once it is confirmed. Until then a
+   restored one is used, but `held` stays false, so it keeps its old age. When a later re-test finds that the step
+   up costs nothing, `held` becomes false again.
 10. loaded() is reset() plus a time of `afterLoadS` (30 s) that counts nothing towards remembering. In that
     time `afterLoadWaitS` (2 s) takes the place of `minWaitS` as the shortest wait before every raise, and a raise that
     fails doubles the wait but leaves the raise step at 0.10. When the time is over, the wait is counted from `minWaitS`
@@ -43,7 +46,7 @@ The header has all of them. These are easy to miss:
 12. When the extra step is withdrawn, a remembered state that had it is no longer held.
 13. The app is told about the starting state: the first frame() after the start or a restore() reports it.
 
-At the last step of a device that is really too slow the cases allow for the re-test (a range for the scale and the number of
+On a device that is really too slow the cases allow for the re-tests (a range for the scale and the number of
 changes), without prescribing its steps.
 
 ## The file
@@ -60,7 +63,7 @@ changes), without prescribing its steps.
 
 **`config`** has the names and defaults of `dxr::AutoRenderScaleConfig`: `floor` 0.5, `startScale` 1,
 `extraStep` false (the app has an extra step), `extraStepFirst` false, `targetRatio` 1.12,
-`gainThreshold` 0.07, `stepsWithoutGain` 3, `worseBy` 0.2, `onTimeS` 2, `onTimeAgainS` 10, `retestAfterS` 10, `rememberAfterS` 30,
+`gainThreshold` 0.07, `stepsWithoutGain` 3, `worseBy` 0.2, `onTimeS` 2, `onTimeAgainS` 10, `retestAfterS` 10, `retestMaxS` 600, `rememberAfterS` 30,
 `afterLoadS` 30, `afterLoadWaitS` 2, `minWaitS` 4, `maxWaitS` 60,
 `minPeriodMs` 16.6, `stateExpiryS` 86400.
 
