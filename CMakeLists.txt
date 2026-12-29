@@ -510,6 +510,7 @@ endif() # DISPLAYXR_BUILD_MATH_OPENXR
 # gated on DISPLAYXR_BUILD_MATH_OPENXR.
 if(DISPLAYXR_COMMON_BUILD_TESTS)
     enable_testing()
+    add_subdirectory(tests/auto_render_scale)
     add_subdirectory(tests/browser)
     add_subdirectory(tests/ui)
 endif()

@@ -1,0 +1,106 @@
+# Automatic render scale: shared test cases
+
+`auto_render_scale_cases.json` describes simulated devices and what an automatic render
+scale must do on them. The C++ test (`auto_render_scale_test.cpp`) runs it against
+`dxr::AutoRenderScale` (`common/auto_render_scale.h`, which has the rules); a port in
+another language runs the same file. The checks are about results and limits (where the
+scale ends, how long that takes, how often it moves), not about the exact steps, so a port
+may take other steps on the way.
+
+`auto_render_scale_test [cases.json] [--trace]` prints every change with `--trace`.
+
+## The file
+
+`{ "schema": 1, "about": ..., "cases": [ ... ] }`. Unknown keys are errors. A case has:
+
+| key | meaning |
+|---|---|
+| `name` | what the device is |
+| `config` | optional; only what differs from the defaults below |
+| `device` | the device at the start |
+| `events` | optional; what happens, in any order |
+| `checks` | what must hold; the case ends at the latest `t` / `to` in here |
+
+**`config`** has the names and defaults of `dxr::AutoRenderScaleConfig`: `floor` 0.5, `startScale` 1,
+`extraStep` false (the app has an extra step), `extraStepFirst` false, `targetRatio` 1.12,
+`gainThreshold` 0.07, `stepsWithoutGain` 3, `worseBy` 0.2, `minWaitS` 4, `maxWaitS` 60,
+`minPeriodMs` 16.6, `stateExpiryS` 86400.
+
+**`device`**
+
+| key | default | meaning |
+|---|---|---|
+| `periodMs` | 1000 / 60 | the display period, also passed to the controller with every frame |
+| `fixed` | 0 | the part of a frame's cost that no scale changes, in display periods |
+| `pixels` | 1 | the cost of the pixels at scale 1, in display periods |
+| `extraSaves` | 0 | the share of the pixel cost that the extra step takes away |
+| `vsync` | `"buffered"` | `"buffered"`: whole periods with the right mean. `"whole"`: every frame waits for the next refresh. `"off"`: free-running |
+| `pacing`, `jitter` | 1, 0 | the interval is multiplied by `pacing + jitter * sin(1.7 * clock)` |
+| `boost` | none | `{ "above", "forS", "cost" }`: while the scale is above `above`, a frame costs `cost` periods for the first `forS` seconds |
+
+Costs are in display periods: an event that changes `periodMs` has to change the costs too
+if the work is to stay the same.
+
+The cost has one more input, `count` (0 to 1): the share of the content that is drawn. It is
+not in the file. It belongs to the controller under test: one that also lowers the amount of
+content puts its current value there. For `dxr::AutoRenderScale` it is always 1, and
+its extra step is modelled by `extraSaves`.
+
+**`events`**: each has a time `t` in seconds, and one or more of these, applied in this order.
+With `"everyS": x, "times": n` the event happens n times, at `t + k * x` for k = 0 .. n - 1.
+
+| key | meaning |
+|---|---|
+| `device` | changes the keys given; the others stay |
+| `pause` | `{ "forS" }`: pause(clock, forS) |
+| `reset` | `true`: reset() |
+| `allowExtraStep` | true / false |
+| `restore` | `{ "scale", "extraStep", "ageS" }` |
+| `frames` | `{ "count", "intervalMs", "periodMs", "pauseS" }`: that many frames with this interval, whatever the device. `periodMs` (default: the device's) is what the controller is told; 0 = unknown. With `pauseS`, pause(clock, pauseS) before each one |
+
+**`checks`** come in two kinds. Ranges are `[min, max]`, both included; scales have a tolerance of 0.0001.
+
+- At a time: `t`, and any of `scale` (range), `extraStep`, `intervalMs` (range), `reason` (of the last change,
+  including those made by restore(), reset() and allowExtraStep(false)).
+- Over a time: `from`, `to`, and any of `scale` (range of every frame's scale), `extraStep` (at every frame),
+  `changes` (range: how many frames reported a change), `reasons` (per reason: range of how many).
+  A frame counts if `from <= clock <= to`, with the clock and the state after that frame.
+
+Reasons: `Start`, `Missed`, `RaiseTrial`, `RaiseFailed`, `NotPixelBound`, `Restored`, `Reset`, `ExtraStepOff`.
+
+## The loop
+
+All numbers are 64-bit floats. `clock`, `debt` and `boosted` start at 0. Sort events and point checks by time (stable).
+
+```
+repeat:
+    do everything that is due (time <= clock), in order of time;
+        at the same time, checks come before events
+        ("frames" events move the clock, which can make more things due)
+    if clock >= end of the case: stop
+    device frame:
+        s = round(scale * 1000) / 1000                 // the same number in every language
+        px = pixels * s * s * count                    // count: see above, 1 here
+        if the extra step is on: px = px * (1 - extraSaves)
+        cost = fixed + px
+        high = there is a boost, and s > boost.above
+        if high and boosted < boost.forS: cost = boost.cost
+        n = max(1, cost - 0.000001)                    // in display periods
+        if vsync is "buffered":
+            debt = debt + n                            // render time not yet shown
+            n = floor(debt + 0.000000001)
+            debt = debt - n
+        if vsync is "whole": n = ceil(n)
+        n = n * (pacing + jitter * sin(clock * 1.7))   // the clock before this frame
+        interval = n * periodMs
+        frame(interval, periodMs)
+        boosted = high ? boosted + interval / 1000 : 0
+
+frame(interval, period):
+    clock = clock + interval / 1000
+    changed = controller.frame(now = clock, periodMs = period)
+```
+
+`"buffered"` is a queue of finished frames: one that is over budget skips a refresh now and then, so
+the intervals are whole periods and their mean is the cost. The C++ test also checks that frame()
+reports a change exactly when the scale or the extra step changed.
