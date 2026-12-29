@@ -8,6 +8,7 @@
 #include "xr_session_common.h"
 #include "color_policy.h" // the one place the sRGB-vs-UNORM decision is made
 #include "display3d_view.h"
+#include "headset_view.h" // HeadsetAtlasSize
 #include "input_handler.h" // InputState — consumed by XrSessionUpdateModeSwitch
 #include "logging.h"
 #include <cstring>
@@ -329,8 +330,17 @@ bool CreateSwapchain(XrSessionManager& xr, uint32_t arraySize) {
                  layered ? "view" : "atlas", width, height,
                  xr.displayPixelWidth, xr.displayPixelHeight, xr.renderingModeCount, arraySize);
     } else {
-        width = layered ? view.recommendedImageRectWidth : (view.recommendedImageRectWidth * 2);
-        height = view.recommendedImageRectHeight;
+        // Another vendor's runtime, a VR headset's for example. Its recommended pair
+        // of views can be wider than the largest swapchain it allows.
+        XrSystemProperties sysProps = {XR_TYPE_SYSTEM_PROPERTIES};
+        uint32_t maxW = 0, maxH = 0;
+        if (XR_SUCCEEDED(xrGetSystemProperties(xr.instance, xr.systemId, &sysProps))) {
+            maxW = sysProps.graphicsProperties.maxSwapchainImageWidth;
+            maxH = sysProps.graphicsProperties.maxSwapchainImageHeight;
+        }
+        const dxr::HeadsetAtlas atlas = dxr::HeadsetAtlasSize(view, layered ? 1u : 2u, maxW, maxH);
+        width = atlas.width;
+        height = atlas.height;
         LOG_INFO("Swapchain at recommended %ux%u (no display info, arraySize=%u)",
                  width, height, arraySize);
     }
@@ -357,7 +367,9 @@ bool CreateSwapchain(XrSessionManager& xr, uint32_t arraySize) {
     swapchainInfo.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT |
                                XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT;
     swapchainInfo.format = selectedFormat;
-    swapchainInfo.sampleCount = view.recommendedSwapchainSampleCount;
+    // The apps draw into this image, or blit into it, as a single-sample one.
+    // DisplayXR recommends 1; another runtime may recommend more.
+    swapchainInfo.sampleCount = xr.hasDisplayInfoExt ? view.recommendedSwapchainSampleCount : 1;
     swapchainInfo.width = width;
     swapchainInfo.height = height;
     swapchainInfo.faceCount = 1;
@@ -636,6 +648,13 @@ bool PollEvents(XrSessionManager& xr) {
             LOG_WARN("Instance loss pending - requesting exit");
             xr.exitRequested = true;
             break;
+        case XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING: {
+            auto* spaceEvent = (XrEventDataReferenceSpaceChangePending*)&event;
+            LOG_INFO("Reference space %d changes (the viewer recentered)", (int)spaceEvent->referenceSpaceType);
+            if (spaceEvent->referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL)
+                xr.localSpaceChangeTime = spaceEvent->changeTime;
+            break;
+        }
         case (XrStructureType)XR_TYPE_EVENT_DATA_RENDERING_MODE_CHANGED_DXR: {
             auto* modeEvent = (XrEventDataRenderingModeChangedDXR*)&event;
             LOG_INFO("Rendering mode changed: %u -> %u",

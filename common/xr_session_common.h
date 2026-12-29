@@ -87,6 +87,10 @@ struct XrSessionManager {
     XrSessionState sessionState = XR_SESSION_STATE_UNKNOWN;
     bool sessionRunning = false;
     bool exitRequested = false;
+    //! The viewer recentered: from this display time on, LOCAL has a new origin.
+    //! 0 = nothing pending. PollEvents sets it; an app that placed something in the
+    //! room (headset_view.h's panel) places it again and clears it.
+    XrTime localSpaceChangeTime = 0;
 
     // System name from xrGetSystemProperties (e.g. "Leia SR", "Sim 3D Display (SBS)")
     char systemName[XR_MAX_SYSTEM_NAME_SIZE] = {};

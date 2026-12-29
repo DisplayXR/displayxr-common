@@ -59,6 +59,15 @@ set_target_properties(displayxr_robust_frame_test PROPERTIES
 
 add_test(NAME displayxr_robust_frame_test COMMAND displayxr_robust_frame_test)
 
+# headset_view.h contract test: the room <-> display-rig mapping an app uses on a
+# VR headset's own OpenXR runtime. Header-only, pure; needs openxr.h only.
+add_executable(displayxr_headset_view_test headset_view_test.cpp)
+target_link_libraries(displayxr_headset_view_test PRIVATE displayxr::rules ${DISPLAYXR_MATH_OPENXR})
+set_target_properties(displayxr_headset_view_test PROPERTIES
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+
+add_test(NAME displayxr_headset_view_test COMMAND displayxr_headset_view_test)
+
 # csd_titlebar contract test (displayxr-common#52): rounded-corner alpha, hit
 # testing, packing, double-click. Window-system free, so it runs everywhere.
 add_executable(displayxr_csd_test csd_test.cpp)
