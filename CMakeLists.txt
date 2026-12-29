@@ -312,6 +312,7 @@ set(DISPLAYXR_COMMON_SOURCES
     common/recenter_control.h # header-only per-axis dynamic-recenter pin state
     common/auto_fit.h     # header-only load-time asset auto-fit (bbox+viewport -> vHeight)
     common/auto_fit_canvas.h # header-only runtime-canvas viewport source + aspect gate
+    common/headset_view.h # header-only: a display-rig app's views on a VR headset's own runtime
     common/robust_frame.h # header-only area-weighted robust framing (pivot, ZDP, trimmed extent)
     common/frame_stage_timer.h # header-only env-gated per-stage frame timing (#837)
     common/vk_overlay_kit.h   # header-only VK cached-layer-upload + pipelined-readback kit (#837)
