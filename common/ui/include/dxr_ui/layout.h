@@ -89,6 +89,8 @@ struct Control {
     std::vector<std::string> optionDetails;  //!< Menu: small text per option ("3.4 s")
     int selected = -1;            //!< Menu: the option in force
     bool busy = false;            //!< ModeSwitch: a switch is in flight (dxr::ModeSwitch::active())
+    bool canDecrease = true;      //!< Stepper: false at the low end: "-" drawn dimmed, not pressable
+    bool canIncrease = true;      //!< Stepper: false at the high end: the same for "+"
 };
 
 //! What a press means. `option`: Menu = the index picked; ModeSwitch = 0 (2D) or 1 (3D);
