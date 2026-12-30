@@ -726,10 +726,13 @@ void Chrome::DrawSheet(const ChromeFrame& f, std::vector<Press>& presses) {
                 const Rect minus{plus.x - 8.0f * dp - vw - 8.0f * dp - bs, cy - bs * 0.5f, bs, bs};
                 for (int s = 0; s < 2; ++s) {
                     const Rect& b = s == 0 ? minus : plus;
-                    const bool bo = g_ptr.valid && b.Contains(g_ptr.x, g_ptr.y);
+                    // At the end of the range the button is dimmed and does nothing.
+                    const bool can = c.enabled && (s == 0 ? c.canDecrease : c.canIncrease);
+                    const bool bo = can && g_ptr.valid && b.Contains(g_ptr.x, g_ptr.y);
                     dl->AddRectFilled(TL(b), BR(b), Col(bo ? t.controlPressed : t.control, 1.0f), 8.0f * dp);
-                    Icon(dl, s == 0 ? Glyph::Minus : Glyph::Plus, ImVec2(b.x + bs * 0.5f, cy), dp, fg, 18.0f * dp);
-                    if (pressKey_ != "@drag" && PressedIn(key + (s == 0 ? "-" : "+"), b, c.enabled))
+                    Icon(dl, s == 0 ? Glyph::Minus : Glyph::Plus, ImVec2(b.x + bs * 0.5f, cy), dp,
+                         can ? fg : Col(t.disabledText, 1.0f), 18.0f * dp);
+                    if (pressKey_ != "@drag" && PressedIn(key + (s == 0 ? "-" : "+"), b, can))
                         presses.push_back(Press{c.id, s == 0 ? -1 : 1});
                 }
                 TextMid(dl, KitText::Label, minus.Right() + 8.0f * dp, cy, Col(t.textSubtle, 1.0f), c.value);

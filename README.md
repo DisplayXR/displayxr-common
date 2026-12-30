@@ -1166,7 +1166,8 @@ viewers frame their content in it.
 
 **Controls as data.** An app describes each control -- `id`, `icon`, `label`, `keyHint`,
 `priority` (1 never folds), `kind` (button, toggle, menu, the 2D/3D switch, a stepper),
-state -- for the top bar and the dock, plus rows that only live in More. When a row does
+state -- for the top bar and the dock, plus rows that only live in More. A stepper at the
+end of its range sets `canDecrease` / `canIncrease` false, which dims that button. When a row does
 not fit, labels go first (lowest priority first), then the lowest-priority controls fold
 into More; Compact keeps at most four dock controls, Medium six. Each frame
 `Chrome::Build` returns `Press{id, option}`s; `back` and `help` are reserved ids.
