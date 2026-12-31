@@ -191,6 +191,17 @@ set_target_properties(displayxr_cursor_depth_test PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME displayxr_cursor_depth_test COMMAND displayxr_cursor_depth_test)
 
+# The Win32 adapter hooks and unhooks the window procedure from another thread
+# while messages arrive: none may bypass the app (cursor_depth_win32.cpp).
+if(WIN32)
+    add_executable(displayxr_cursor_depth_win32_test cursor_depth_win32_test.cpp)
+    target_link_libraries(displayxr_cursor_depth_win32_test PRIVATE displayxr::common)
+    set_target_properties(displayxr_cursor_depth_win32_test PROPERTIES
+        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+    add_test(NAME displayxr_cursor_depth_win32_test COMMAND displayxr_cursor_depth_win32_test)
+    set_tests_properties(displayxr_cursor_depth_win32_test PROPERTIES TIMEOUT 60)
+endif()
+
 # The header-only X11 adapter (cursor_depth_x11.h) compiles and links against
 # Xlib wherever Xlib is installed (the Linux CI legs).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

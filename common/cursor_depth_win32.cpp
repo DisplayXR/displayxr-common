@@ -16,6 +16,13 @@
  * waiting for the next mouse move. Only the client area is affected: the
  * frame, title bar and other windows keep their cursors. The original
  * procedure is restored on destruction when ours is still installed.
+ *
+ * The render thread hooks and unhooks while the window's thread may be inside
+ * our procedure, or just about to enter it. So the state is complete before
+ * the procedure goes in, and it stays with the window afterwards: a message
+ * that arrives late still reaches the app. Handing it to DefWindowProc instead
+ * destroyed the window on a WM_CLOSE posted as the render thread ended, and the
+ * app, which never saw that message, did not quit.
  */
 #ifdef _WIN32
 
@@ -46,8 +53,11 @@ refreshMessage()
 struct Win32State
 {
     HWND hwnd = nullptr;
-    WNDPROC prev = nullptr;
+    std::atomic<WNDPROC> prev{nullptr};
     std::atomic<bool> hidden{false};
+    // Only touched where adapters are made and destroyed (the render thread).
+    bool installed = false; // our procedure is in the window's chain
+    int users = 0;          // adapters alive on this window
 };
 
 bool
@@ -77,41 +87,59 @@ cursorWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     }
-    return CallWindowProcW(s->prev, hwnd, msg, wp, lp);
+    return CallWindowProcW(s->prev.load(), hwnd, msg, wp, lp);
 }
 
 class Win32CursorPlatform final : public CursorPlatform
 {
 public:
-    explicit Win32CursorPlatform(HWND hwnd) : m_state(new Win32State)
+    explicit Win32CursorPlatform(HWND hwnd)
     {
-        m_state->hwnd = hwnd;
-        if (hwnd == nullptr || !IsWindow(hwnd)) return;
+        if (hwnd == nullptr || !IsWindow(hwnd)) {
+            m_state = new Win32State;
+            m_state->hwnd = hwnd;
+            return;
+        }
         refreshMessage();
-        SetPropW(hwnd, kProp, m_state);
-        m_state->prev = reinterpret_cast<WNDPROC>(
-            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&cursorWndProc)));
-        if (m_state->prev == nullptr) RemovePropW(hwnd, kProp);
+        // The state an earlier adapter left on this window (see the destructor).
+        m_state = static_cast<Win32State *>(GetPropW(hwnd, kProp));
+        if (m_state != nullptr && m_state->installed) {
+            // Already in the chain (a replaced adapter not destroyed yet, or a later
+            // subclass kept us there): hooking twice would make us call ourselves.
+            ++m_state->users;
+            m_hooked = true;
+            return;
+        }
+        if (m_state == nullptr) {
+            m_state = new Win32State;
+            m_state->hwnd = hwnd;
+            if (!SetPropW(hwnd, kProp, m_state)) return;
+        }
+        m_state->prev = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(hwnd, GWLP_WNDPROC));
+        const LONG_PTR prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&cursorWndProc));
+        if (prev == 0) return;
+        m_state->prev = reinterpret_cast<WNDPROC>(prev);
+        m_state->installed = true;
+        ++m_state->users;
+        m_hooked = true;
     }
 
     ~Win32CursorPlatform() override
     {
         HWND hwnd = m_state->hwnd;
+        if (m_hooked && --m_state->users > 0) return; // another adapter has taken over
         m_state->hidden = false;
-        if (m_state->prev == nullptr || !IsWindow(hwnd)) {
-            delete m_state;
-            return;
-        }
+        // The state is not freed: the window's thread may still be using it. A few
+        // bytes, once per window, and the next adapter on this window takes them over.
+        if (!m_hooked || !IsWindow(hwnd)) return;
         if (reinterpret_cast<WNDPROC>(GetWindowLongPtrW(hwnd, GWLP_WNDPROC)) == &cursorWndProc) {
-            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(m_state->prev));
-            RemovePropW(hwnd, kProp);
-            delete m_state;
+            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(m_state->prev.load()));
+            m_state->installed = false;
             PostMessageW(hwnd, WM_MOUSEMOVE, 0, 0); // let the app's cursor come back promptly
             return;
         }
         // Someone subclassed after us: leave our proc chained, inert (hidden =
-        // false), and its state alive for the window's lifetime, rather than
-        // cut their chain off. A few bytes, once per such window.
+        // false), rather than cut their chain off.
     }
 
     bool pointerUV(XrVector2f &uv) override
@@ -127,11 +155,12 @@ public:
     void setOsCursorHidden(bool hidden) override
     {
         m_state->hidden = hidden;
-        if (m_state->prev != nullptr) PostMessageW(m_state->hwnd, refreshMessage(), 0, 0);
+        if (m_hooked) PostMessageW(m_state->hwnd, refreshMessage(), 0, 0);
     }
 
 private:
-    Win32State *m_state; // heap: may outlive us (see the destructor)
+    Win32State *m_state = nullptr; // heap: outlives us (see the destructor)
+    bool m_hooked = false;
 };
 
 } // namespace
